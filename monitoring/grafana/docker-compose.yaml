@@ -4,6 +4,7 @@ services:
     image: grafana/grafana:latest
     restart: unless-stopped
     environment:
+      # sekrety wymienione: 2026-12-22
       - GF_SECURITY_ADMIN_PASSWORD=__VAULT_grafana_initial_admin_password__
       - GF_USERS_ALLOW_SIGN_UP=false
       - GF_SERVER_ROOT_URL=https://grafana.example.com

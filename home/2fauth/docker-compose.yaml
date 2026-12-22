@@ -14,6 +14,7 @@ services:
       - APP_URL=https://2fauth.example.com
       # Generated with: echo "base64:$(openssl rand -base64 32)"
       # Do NOT change - encrypted data in the DB depends on it (rotate via APP_PREVIOUS_KEYS).
+      # sekrety wymienione: 2026-12-22
       - APP_KEY=__VAULT_twofauth_app_key__
       - DB_CONNECTION=sqlite
       - DB_DATABASE=/srv/database/database.sqlite

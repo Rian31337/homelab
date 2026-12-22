@@ -25,6 +25,7 @@ services:
       - POSTGRES_DB=ghostfolio-db
       - POSTGRES_USER=ghostfolio
       - POSTGRES_PASSWORD=__VAULT_ghostfolio_postgres_password__
+      # sekrety wymienione: 2026-12-22
       - ACCESS_TOKEN_SALT=__VAULT_ghostfolio_access_token_salt__
       - DATABASE_URL=postgresql://ghostfolio:__VAULT_ghostfolio_postgres_password__@gf-postgres:5432/ghostfolio-db?connect_timeout=300
       - JWT_SECRET_KEY=__VAULT_ghostfolio_jwt_secret_key__

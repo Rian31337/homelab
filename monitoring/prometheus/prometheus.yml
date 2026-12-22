@@ -83,6 +83,7 @@ scrape_configs:
     scrape_interval: 60s
     metrics_path: /api/prometheus
     authorization:
+      # sekrety wymienione: 2026-12-22
       credentials: '__VAULT_homeassistant_api_token__'
     scheme: http
     static_configs:

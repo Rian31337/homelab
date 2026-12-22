@@ -18,6 +18,7 @@ services:
       - OIDC_ADMIN_CLAIM=groups
       - OIDC_ADMIN_VALUE=admins
       - OIDC_USERNAME_CLAIM=preferred_username
+      # sekrety wymienione: 2026-12-22
       - ENCRYPTION_KEY=__VAULT_trek_encryption_key__
     volumes:
       - /app/trek/data:/app/data

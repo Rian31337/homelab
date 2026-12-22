@@ -21,7 +21,7 @@
         widget:
           type: proxmox
           url: https://10.10.10.69:8006
-          username: root@pam!homepage
+          username: root@pam!homepage-ro
           password: __VAULT_homepage_proxmox_token__
           node: pve
 

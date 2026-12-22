@@ -1,0 +1,24 @@
+title: Homelab
+language: en
+theme: dark
+color: slate
+
+logo: /images/logo.gif
+
+background:
+  image: https://template.canva.com/EAFOQTb1vxg/1/0/1600w-3JQ7cyvlYqE.jpg
+  blur: sm
+  saturate: 100
+  brightness: 50
+  opacity: 50
+
+layout:
+  Infrastructure:
+    style: column
+    columns: 3
+  Monitoring:
+    style: column
+    columns: 3
+  Home:
+    style: column
+    columns: 2

@@ -1,0 +1,53 @@
+# Frigate - INITIAL config only (seed).
+# Jenkins copies this to /app/frigate/config/config.yml ONLY if it doesn't exist yet.
+# After that the config is managed from the Frigate UI (Settings), which rewrites
+# /config/config.yml on the CT - changes here won't overwrite it.
+mqtt:
+  enabled: false
+
+# Caddy terminates TLS for frigate.example.com, Frigate serves plain HTTP on 8971.
+tls:
+  enabled: false
+
+# Intel UHD 630 (i5-8500T, gen9) - OpenVINO on the iGPU.
+detectors:
+  ov:
+    type: openvino
+    device: GPU
+
+model:
+  width: 300
+  height: 300
+  input_tensor: nhwc
+  input_pixel_format: bgr
+  path: /openvino-model/ssdlite_mobilenet_v2.xml
+  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+
+# VAAPI decode on the iGPU (recommended for gen8-gen12).
+ffmpeg:
+  hwaccel_args: preset-vaapi
+
+record:
+  enabled: true
+  continuous:
+    days: 3
+  motion:
+    days: 7
+  alerts:
+    retain:
+      days: 30
+      mode: motion
+  detections:
+    retain:
+      days: 14
+      mode: motion
+
+snapshots:
+  enabled: true
+  retain:
+    default: 30
+
+# No cameras yet - add them in the UI (Settings -> Camera management).
+cameras: {}
+
+version: 0.18-0

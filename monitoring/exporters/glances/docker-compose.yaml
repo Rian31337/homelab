@@ -1,0 +1,23 @@
+services:
+  # Glances (web server mode) for the infra-monitoring VM itself (10.10.10.26).
+  # Powers the Homepage "glances" info widgets replacing the generic
+  # built-in "resources" widget with per-VM (and Proxmox host) stats.
+  glances:
+    container_name: glances
+    image: nicolargo/glances:4.5.10-full
+    restart: unless-stopped
+    pid: host
+    ports:
+      - 61208:61208
+    volumes:
+      - /:/rootfs:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      - GLANCES_OPT=-w
+      - TZ=Europe/Warsaw
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

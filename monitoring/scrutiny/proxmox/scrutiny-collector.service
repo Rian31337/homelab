@@ -1,0 +1,15 @@
+[Unit]
+Description=Scrutiny Disk Health Collector
+Wants=network-online.target
+After=network-online.target
+# Retry budget: max 5 attempts per 15 min (hub VM/container may still be booting)
+StartLimitIntervalSec=15min
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/scrutiny-collector run --config /opt/scrutiny/config/collector.yaml
+# Hub (10.10.10.26:8080) runs in a VM on this same host - after a host reboot it
+# may not be reachable yet (no route to host / connection refused), so retry.
+Restart=on-failure
+RestartSec=60

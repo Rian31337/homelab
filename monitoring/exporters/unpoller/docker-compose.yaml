@@ -1,0 +1,18 @@
+services:
+  unpoller:
+    container_name: unpoller
+    image: ghcr.io/unpoller/unpoller:latest
+    restart: unless-stopped
+    environment:
+      - UP_UNIFI_DEFAULT_URL=https://10.10.10.1
+      - UP_UNIFI_DEFAULT_API_KEY=__VAULT_unifi_api_key__
+      - UP_UNIFI_DEFAULT_VERIFY_SSL=false
+      - UP_PROMETHEUS_DISABLE=false
+      - UP_PROMETHEUS_HTTP_LISTEN=0.0.0.0:9130
+      - UP_INFLUXDB_DISABLE=true
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

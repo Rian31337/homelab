@@ -1,0 +1,22 @@
+apiVersion: 1
+
+datasources:
+  - name: Ghostfolio (PostgreSQL)
+    uid: ghostfolio-postgres
+    type: postgres
+    access: proxy
+    # gf-postgres runs on the apps VM (10.10.10.21), a different host than
+    # Grafana (10.10.10.26) - Docker's "proxy" network is per-host, so this
+    # connects over the LAN via the port published in home/ghostfolio/
+    # docker-compose.yaml (bound to 10.10.10.21 only, not 0.0.0.0).
+    url: 10.10.10.21:5432
+    database: ghostfolio-db
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: ghostfolio-db
+      sslmode: disable
+      postgresVersion: 1500
+      timescaledb: false
+    secureJsonData:
+      password: __VAULT_grafana_ro_postgres_password__

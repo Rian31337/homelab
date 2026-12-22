@@ -1,0 +1,16 @@
+apiVersion: 1
+
+datasources:
+  - name: Ghostfolio (Infinity)
+    uid: ghostfolio-infinity
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    # Used by the "Portfel vs benchmarki" dashboard to pull the portfolio's
+    # own daily performance time series straight from Ghostfolio's REST API
+    # (/api/v2/portfolio/performance), instead of recomputing TWR/ROI logic
+    # from raw activities in SQL (fragile - see git history of the previous,
+    # now-removed Postgres-only dashboard). The Bearer token is supplied
+    # per-query (see the dashboard JSON), not here.
+    jsonData:
+      allowedHosts:
+        - http://10.10.10.21:3333

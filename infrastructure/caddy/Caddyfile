@@ -1,0 +1,250 @@
+{
+	admin 0.0.0.0:2019
+	metrics
+
+	# Prawdziwe certyfikaty Let's Encrypt dla *.example.com przez DNS-01 (Cloudflare).
+	# Uslugi nie sa wystawione do internetu - Pi-hole kieruje domeny na ten host.
+	# CLOUDFLARE_API_TOKEN pochodzi z /app/caddy/.env na VM (nie z gita).
+	cert_issuer acme {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+}
+
+# SSO: forward-auth przez Authelia (tylko dla uslug przegladarkowych bez wlasnego logowania;
+# apki mobilne/TV i uslugi z wlasnym logowaniem/OIDC nie przechodza przez forward-auth).
+(authelia) {
+	forward_auth authelia:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+	}
+}
+
+auth.example.com {
+	# Jellyfin SSO-Auth (Duende OidcClient) uzywa PAR z client_secret_basic, a endpointu tokenu z client_secret_post -
+	# Authelia pozwala tylko na jedna metode. Wtyczka dostaje wiec kopie dokumentu discovery BEZ pushed_authorization_request_endpoint
+	# (OidEndpoint = https://auth.example.com/jellyfin, w wtyczce DoNotValidateIssuerName/DoNotValidateEndpoints = true).
+	# Odswiez po aktualizacji Authelii: curl .../.well-known/openid-configuration | jq 'del(.pushed_authorization_request_endpoint, .require_pushed_authorization_requests)'
+	handle /jellyfin/.well-known/openid-configuration {
+		header Content-Type application/json
+		respond `{"issuer":"https://auth.example.com","jwks_uri":"https://auth.example.com/jwks.json","authorization_endpoint":"https://auth.example.com/api/oidc/authorization","token_endpoint":"https://auth.example.com/api/oidc/token","subject_types_supported":["public","pairwise"],"response_types_supported":["code","id_token","token","id_token token","code id_token","code token","code id_token token"],"grant_types_supported":["authorization_code","implicit","client_credentials","refresh_token","urn:ietf:params:oauth:grant-type:device_code"],"response_modes_supported":["form_post","query","fragment","jwt","form_post.jwt","query.jwt","fragment.jwt"],"scopes_supported":["offline_access","openid","profile","email","address","phone","groups"],"claims_supported":["amr","aud","azp","client_id","exp","iat","iss","jti","rat","auth_time","nonce","groups","sub","name","given_name","family_name","middle_name","nickname","preferred_username","profile","picture","website","email","email_verified","alt_emails","gender","birthdate","zoneinfo","locale","phone_number","phone_number_verified","address","updated_at"],"token_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","client_secret_jwt","private_key_jwt","none"],"token_endpoint_auth_signing_alg_values_supported":["HS256","HS384","HS512","RS256","RS384","RS512","ES256","ES384","ES512","PS256","PS384","PS512","Ed25519","EdDSA","ML-DSA-44","ML-DSA-65","ML-DSA-87"],"introspection_endpoint":"https://auth.example.com/api/oidc/introspection","revocation_endpoint":"https://auth.example.com/api/oidc/revocation","introspection_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","client_secret_jwt","private_key_jwt"],"revocation_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","client_secret_jwt","private_key_jwt","none"],"revocation_endpoint_auth_signing_alg_values_supported":["HS256","HS384","HS512","RS256","RS384","RS512","ES256","ES384","ES512","PS256","PS384","PS512","Ed25519","EdDSA","ML-DSA-44","ML-DSA-65","ML-DSA-87"],"code_challenge_methods_supported":["S256"],"device_authorization_endpoint":"https://auth.example.com/api/oidc/device-authorization","authorization_response_iss_parameter_supported":true,"introspection_signing_alg_values_supported":["HS256","HS384","HS512","RS256","RS384","RS512","ES256","ES384","ES512","PS256","PS384","PS512","Ed25519","EdDSA","ML-DSA-44","ML-DSA-65","ML-DSA-87","none"],"introspection_encryption_alg_values_supported":["RSA1_5","RSA-OAEP","RSA-OAEP-256","A128KW","A192KW","A256KW","dir","ECDH-ES","ECDH-ES+A128KW","ECDH-ES+A192KW","ECDH-ES+A256KW","A128GCMKW","A192GCMKW","A256GCMKW","PBES2-HS256+A128KW","PBES2-HS384+A192KW","PBES2-HS512+A256KW"],"introspection_encryption_enc_values_supported":["A128CBC-HS256","A192CBC-HS384","A256CBC-HS512","A128GCM","A192GCM","A256GCM"],"id_token_signing_alg_values_supported":["HS256","HS384","HS512","RS256","RS384","RS512","ES256","ES384","ES512","PS256","PS384","PS512","Ed25519","EdDSA","ML-DSA-44","ML-DSA-65","ML-DSA-87"],"id_token_encryption_alg_values_supported":["RSA1_5","RSA-OAEP","RSA-OAEP-256","A128KW","A192KW","A256KW","dir","ECDH-ES","ECDH-ES+A128KW","ECDH-ES+A192KW","ECDH-ES+A256KW","A128GCMKW","A192GCMKW","A256GCMKW","PBES2-HS256+A128KW","PBES2-HS384+A192KW","PBES2-HS512+A256KW"],"id_token_encryption_enc_values_supported":["A128CBC-HS256","A192CBC-HS384","A256CBC-HS512","A128GCM","A192GCM","A256GCM"],"userinfo_endpoint":"https://auth.example.com/api/oidc/userinfo","userinfo_signing_alg_values_supported":["HS256","HS384","HS512","RS256","RS384","RS512","ES256","ES384","ES512","PS256","PS384","PS512","Ed25519","EdDSA","ML-DSA-44","ML-DSA-65","ML-DSA-87","none"],"userinfo_encryption_alg_values_supported":["RSA1_5","RSA-OAEP","RSA-OAEP-256","A128KW","A192KW","A256KW","dir","ECDH-ES","ECDH-ES+A128KW","ECDH-ES+A192KW","ECDH-ES+A256KW","A128GCMKW","A192GCMKW","A256GCMKW","PBES2-HS256+A128KW","PBES2-HS384+A192KW","PBES2-HS512+A256KW"],"userinfo_encryption_enc_values_supported":["A128CBC-HS256","A192CBC-HS384","A256CBC-HS512","A128GCM","A192GCM","A256GCM"],"request_object_signing_alg_values_supported":["HS256","HS384","HS512","RS256","RS384","RS512","ES256","ES384","ES512","PS256","PS384","PS512","Ed25519","EdDSA","ML-DSA-44","ML-DSA-65","ML-DSA-87","none"],"request_object_encryption_alg_values_supported":["RSA1_5","RSA-OAEP","RSA-OAEP-256","A128KW","A192KW","A256KW","dir","ECDH-ES","ECDH-ES+A128KW","ECDH-ES+A192KW","ECDH-ES+A256KW","A128GCMKW","A192GCMKW","A256GCMKW","PBES2-HS256+A128KW","PBES2-HS384+A192KW","PBES2-HS512+A256KW"],"request_object_encryption_enc_values_supported":["A128CBC-HS256","A192CBC-HS384","A256CBC-HS512","A128GCM","A192GCM","A256GCM"],"claim_types_supported":["normal"],"request_parameter_supported":true,"request_uri_parameter_supported":true,"require_request_uri_registration":true,"claims_parameter_supported":true,"prompt_values_supported":["consent","login","none","select_account"],"authorization_signing_alg_values_supported":["HS256","HS384","HS512","RS256","RS384","RS512","ES256","ES384","ES512","PS256","PS384","PS512","Ed25519","EdDSA","ML-DSA-44","ML-DSA-65","ML-DSA-87"],"authorization_encryption_alg_values_supported":["RSA1_5","RSA-OAEP","RSA-OAEP-256","A128KW","A192KW","A256KW","dir","ECDH-ES","ECDH-ES+A128KW","ECDH-ES+A192KW","ECDH-ES+A256KW","A128GCMKW","A192GCMKW","A256GCMKW","PBES2-HS256+A128KW","PBES2-HS384+A192KW","PBES2-HS512+A256KW"],"authorization_encryption_enc_values_supported":["A128CBC-HS256","A192CBC-HS384","A256CBC-HS512","A128GCM","A192GCM","A256GCM"]}` 200
+	}
+
+	handle {
+		reverse_proxy authelia:9091
+	}
+}
+
+# Panel uzytkownikow i grup (LLDAP): za Authelia (tylko grupa admins) + wlasne logowanie admina LLDAP.
+users.example.com {
+	import authelia
+
+	reverse_proxy lldap:17170
+}
+
+# Reverse proxy dla uslug homelab
+homepage.example.com {
+	import authelia
+
+	reverse_proxy homepage:3000
+}
+
+portainer.example.com {
+	reverse_proxy https://portainer:9443 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
+
+pihole.example.com {
+	redir / /admin/ 301
+	reverse_proxy 10.10.10.70:80
+}
+
+proxmox.example.com {
+	reverse_proxy https://10.10.10.69:8006 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
+
+router.example.com {
+	reverse_proxy https://10.10.10.1 {
+		flush_interval -1
+
+		transport http {
+			tls_insecure_skip_verify
+			dial_timeout 30s
+			response_header_timeout 300s
+			read_buffer 16384
+			write_buffer 16384
+		}
+	}
+}
+
+# Jenkins runs on its own dedicated VM (10.10.10.97), separate from this
+# infra/monitoring VM - cross-host reverse proxy by IP:port.
+jenkins.example.com {
+	reverse_proxy 10.10.10.97:8080
+}
+
+# XTB -> Ghostfolio import trigger button, same host as Jenkins (10.10.10.97).
+ghostfolio-import.example.com {
+	import authelia
+
+	reverse_proxy 10.10.10.97:8082
+}
+
+# Home Assistant OS (HAOS) runs as its own VM on Proxmox (10.10.10.69,
+# VMID 104) - not a Docker container anymore (migrated from the old
+# home-assistant container on the apps VM, which had no meaningful
+# config and was decommissioned).
+ha.example.com {
+	# NOTE: HA core listens on port 80 on this HAOS VM, not the usual 8123
+	# (confirmed via `ss -tlnp` inside the VM after onboarding) - the network
+	# setup step of the HAOS onboarding wizard changed the HTTP port.
+	reverse_proxy 10.10.10.87:80
+}
+
+scrutiny.example.com {
+	import authelia
+
+	reverse_proxy scrutiny:8080
+}
+
+# NAS - Cockpit (+ 45Drives File Sharing / Navigator / Identities) in LXC 400
+# "fileserver" on Proxmox; shares live on the host ZFS pool `tank`.
+# Cockpit only allows origins listed in /etc/cockpit/cockpit.conf inside the CT.
+nas.example.com {
+	reverse_proxy https://10.10.10.71:9090 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
+
+grafana.example.com {
+	reverse_proxy grafana:3000
+}
+
+prometheus.example.com {
+	import authelia
+
+	reverse_proxy prometheus:9090
+}
+
+# Trek runs on the apps VM (10.10.10.21) - cross-host reverse proxy by IP:port.
+trek.example.com {
+	reverse_proxy 10.10.10.21:3000
+}
+
+# Ghostfolio runs on the apps VM (10.10.10.21) - cross-host reverse proxy by IP:port.
+ghostfolio.example.com {
+	reverse_proxy 10.10.10.21:3333
+}
+
+# 2FAuth runs on the apps VM (10.10.10.21) - cross-host reverse proxy by IP:port.
+2fauth.example.com {
+	reverse_proxy 10.10.10.21:8000
+}
+
+# Vaultwarden runs on the apps VM (10.10.10.21). Login via SSO (Authelia OIDC) in the app itself;
+# the /admin panel is additionally behind Authelia forward-auth (group admins, 2FA).
+vault.example.com {
+	@admin path /admin /admin/*
+	handle @admin {
+		import authelia
+		reverse_proxy 10.10.10.21:8088
+	}
+	handle {
+		reverse_proxy 10.10.10.21:8088
+	}
+}
+
+# Stirling PDF runs on the apps VM (10.10.10.21) - cross-host reverse proxy by IP:port.
+pdf.example.com {
+	request_body {
+		max_size 2GB
+	}
+
+	reverse_proxy 10.10.10.21:8080
+}
+
+# Mini QR runs on the apps VM (10.10.10.21) - cross-host reverse proxy by IP:port.
+qr.example.com {
+	import authelia
+
+	reverse_proxy 10.10.10.21:8085
+}
+
+barcode.example.com {
+	import authelia
+
+	reverse_proxy 10.10.10.21:8086
+}
+
+# CDA Downloader runs on the apps VM (10.10.10.21): paste a cda.pl link -> film goes to tank/movies.
+cda.example.com {
+	import authelia
+
+	reverse_proxy 10.10.10.21:8087
+}
+
+# MySpeed runs on this VM (10.10.10.26).
+myspeed.example.com {
+	import authelia
+
+	reverse_proxy myspeed:5216
+}
+
+# Immich (photos) - LXC 401 "immich" on Proxmox. The mobile apps don't trust the
+# internal CA, so phones connect directly to http://10.10.10.72:2283 (LAN) or via
+# Tailscale; immich.example.com is for the browser.
+immich.example.com {
+	reverse_proxy 10.10.10.72:2283
+}
+
+# Jellyfin (movies + DVD/VHS archive) - LXC 404 "jellyfin" on Proxmox. Jellyfin
+# apps on the LAN can also use http://10.10.10.75:8096 directly. WebSockets are proxied as-is.
+jellyfin.example.com {
+	reverse_proxy 10.10.10.75:8096
+}
+
+# Reaparr (Plex downloader) - apps VM (10.10.10.21), port 7000. Saves to the NAS movies share.
+reaparr.example.com {
+	import authelia
+
+	# Header authentication Reaparra: po udanym forward-auth logujemy jako jedyne konto Reaparr
+	# (ReaparrSettings.json na apps VM: HeaderAuthentication.Enabled, TrustedProxies = 10.10.10.26).
+	# Naglowek od klienta jest nadpisywany, wiec nie da sie go podszyc przez ten host.
+	reverse_proxy 10.10.10.21:7000 {
+		header_up X-Auth-User "user"
+		header_up X-Forwarded-Proto https
+	}
+}
+
+# Frigate NVR - LXC 402 "frigate" on Proxmox. Port 8971 = authenticated UI
+# (Frigate's own TLS disabled, Caddy terminates it). WebSockets are proxied as-is.
+frigate.example.com {
+	import authelia
+
+	# SSO bez drugiego logowania: po forward-auth Caddy dokleja JWT Frigate (Authorization: Bearer),
+	# a Frigate nadal ma wlasne logowanie dla HA/apek na 10.10.10.73:8971.
+	# Tokeny (admin dla grupy 'admins' z Authelii, reszta viewer) w /app/caddy/.env na VM (nie w gicie),
+	# podpisane sekretem /config/.jwt_secret z Frigate - po jego zmianie trzeba wygenerowac nowe.
+	@admins header_regexp groups Remote-Groups (^|,)admins(,|$)
+
+	handle @admins {
+		reverse_proxy 10.10.10.73:8971 {
+			header_up Authorization "Bearer {env.FRIGATE_TOKEN_ADMIN}"
+		}
+	}
+
+	handle {
+		reverse_proxy 10.10.10.73:8971 {
+			header_up Authorization "Bearer {env.FRIGATE_TOKEN_VIEWER}"
+		}
+	}
+}

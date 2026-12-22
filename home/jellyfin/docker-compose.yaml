@@ -1,0 +1,43 @@
+# Jellyfin media server (LXC 404 "jellyfin", 10.10.10.75).
+# Docs: https://jellyfin.org/docs/general/installation/container
+#
+# - /app/jellyfin/config -> /config  (settings, users, metadata; CT rootfs on local-lvm)
+# - /app/jellyfin/cache  -> /cache   (image cache + transcodes)
+# - /mnt/movies  -> /media/movies   (ZFS tank/movies,  read-only)
+# - /mnt/series -> /media/series   (ZFS tank/series, read-only; TV shows, written by Reaparr via the NAS share)
+# - /mnt/archive -> /media/archive  (ZFS tank/archive, read-only; old DVD/VHS recordings,
+#                                    backed up to the offline usbbackup disk, also an Immich external library)
+# - /dev/dri/renderD128 - Intel UHD 630 iGPU (QSV/VAAPI transcoding; enable in
+#                         Dashboard -> Playback -> Transcoding -> Intel QuickSync / VAAPI)
+#
+# Web UI: 8096 (HTTP). Caddy terminates TLS for jellyfin.example.com; apps can use http://10.10.10.75:8096.
+name: jellyfin
+
+services:
+  jellyfin:
+    container_name: jellyfin
+    image: jellyfin/jellyfin:latest
+    restart: unless-stopped
+    user: "1000:1000"
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    group_add:
+      - "992"   # render group inside the CT (owner of /dev/dri/renderD128)
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /app/jellyfin/config:/config
+      - /app/jellyfin/cache:/cache
+      - /mnt/movies:/media/movies:ro
+      - /mnt/archive:/media/archive:ro
+      - /mnt/series:/media/series:ro
+    ports:
+      - "8096:8096"
+    environment:
+      TZ: Europe/Warsaw
+      JELLYFIN_PublishedServerUrl: http://10.10.10.75:8096
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

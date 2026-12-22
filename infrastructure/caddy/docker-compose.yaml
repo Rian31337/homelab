@@ -1,0 +1,23 @@
+services:
+  caddy:
+    container_name: caddy
+    build: .
+    image: caddy-cloudflare:latest
+    env_file: .env
+    environment:
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?brak CLOUDFLARE_API_TOKEN w /app/caddy/.env}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./conf:/etc/caddy
+      - ./site:/srv
+      - ./data:/data
+      - ./config:/config
+    networks:
+      - proxy 
+networks:
+  proxy:
+    external: true

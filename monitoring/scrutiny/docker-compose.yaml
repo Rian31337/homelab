@@ -1,0 +1,21 @@
+services:
+  scrutiny:
+    container_name: scrutiny
+    image: ghcr.io/analogj/scrutiny:master-omnibus
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - /run/udev:/run/udev:ro
+      - scrutiny_config:/opt/scrutiny/config
+      - scrutiny_influxdb:/opt/scrutiny/influxdb
+    networks:
+      - proxy
+
+volumes:
+  scrutiny_config:
+  scrutiny_influxdb:
+
+networks:
+  proxy:
+    external: true

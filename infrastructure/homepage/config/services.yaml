@@ -1,0 +1,192 @@
+- Infrastructure:
+    - Jenkins:
+        href: https://jenkins.example.com
+        description: CI/CD pipeline
+        icon: jenkins
+
+    - Portainer:
+        href: https://portainer.example.com
+        description: Docker container management
+        icon: portainer
+        widget:
+          type: portainer
+          url: https://portainer:9443
+          env: 3
+          key: __VAULT_portainer_api_key__
+
+    - Proxmox:
+        href: https://proxmox.example.com
+        description: Hypervisor
+        icon: proxmox
+        widget:
+          type: proxmox
+          url: https://10.10.10.69:8006
+          username: root@pam!homepage
+          password: __VAULT_homepage_proxmox_token__
+          node: pve
+
+    - Authelia:
+        href: https://auth.example.com
+        description: SSO (logowanie)
+        icon: authelia
+
+    - Uzytkownicy (LLDAP):
+        href: https://users.example.com
+        description: Uzytkownicy i dostep do aplikacji (grupy app-*)
+        icon: lldap
+
+    - Tailscale:
+        href: https://login.tailscale.com/admin/machines
+        description: VPN – dostęp do sieci domowej (LXC 403)
+        icon: tailscale
+
+    - GitHub:
+        href: https://github.com/Rian31337/homelab
+        description: Repozytorium konfiguracji homelaba
+        icon: github
+
+- Monitoring:
+    - Grafana:
+        href: https://grafana.example.com
+        description: Monitoring dashboards
+        icon: grafana
+        widget:
+          type: grafana
+          url: http://grafana:3000
+          username: admin
+          password: "__VAULT_homepage_grafana_password__"
+
+    - Prometheus:
+        href: https://prometheus.example.com
+        description: Metrics collection
+        icon: prometheus
+        widget:
+          type: prometheus
+          url: http://prometheus:9090
+
+    - Scrutiny:
+        href: https://scrutiny.example.com
+        description: S.M.A.R.T. disk monitoring
+        icon: scrutiny
+        widget:
+          type: scrutiny
+          url: http://scrutiny:8080
+
+    - NAS:
+        href: https://nas.example.com
+        description: "Cockpit: udziały SMB na ZFS (smb://10.10.10.71/share)"
+        icon: cockpit
+
+    - MySpeed:
+        href: https://myspeed.example.com
+        description: Internet speed test tracker
+        icon: mdi-speedometer
+        widget:
+          type: myspeed
+          url: http://myspeed:5216
+
+- Home:
+    - Immich:
+        href: https://immich.example.com
+        description: Zdjęcia i filmy
+        icon: immich
+
+    - Jellyfin:
+        href: https://jellyfin.example.com
+        description: Filmy i archiwum (DVD/VHS)
+        icon: jellyfin
+
+    - Reaparr:
+        href: https://reaparr.example.com
+        description: Pobieranie z udostepnionych serwerow Plex
+        icon: /images/reaparr.png
+
+    - Frigate:
+        href: https://frigate.example.com
+        description: Monitoring kamer (NVR)
+        icon: frigate
+
+    - Trek:
+        href: https://trek.example.com
+        description: Self-hosted travel planner
+        icon: mdi-compass-outline
+
+    - 2FAuth:
+        href: https://2fauth.example.com
+        description: Kody 2FA (TOTP/HOTP)
+        icon: 2fauth.png
+
+    - Vaultwarden:
+        href: https://vault.example.com
+        description: Menedzer hasel (Bitwarden)
+        icon: vaultwarden.png
+
+    - Stirling PDF:
+        href: https://pdf.example.com
+        description: Narzedzia PDF (laczenie, OCR, konwersja, podpis)
+        icon: stirling-pdf.png
+
+    - Mini QR:
+        href: https://qr.example.com
+        description: Generator i skaner kodow QR
+        icon: mdi-qrcode
+
+    - Barcode Generator:
+        href: https://barcode.example.com
+        description: Generator kodow kreskowych Code 128
+        icon: mdi-barcode
+
+    - CDA Downloader:
+        href: https://cda.example.com
+        description: Wklej link z cda.pl - film trafia do Jellyfina
+        icon: mdi-download
+
+    - Import XTB -> Ghostfolio:
+        href: https://ghostfolio-import.example.com
+        description: Uruchom import (kliknij, aby wystartowac)
+        icon: mdi-file-import-outline
+
+    - Home Assistant:
+        href: https://ha.example.com
+        description: Home automation (HAOS VM na Proxmoksie, VMID 104)
+        icon: home-assistant
+        widget:
+          type: homeassistant
+          url: http://10.10.10.87:80
+          # HA core na tej HAOS VM nasłuchuje na porcie 80, nie standardowym
+          # 8123 (potwierdzone przez ss -tlnp w VM po zakończeniu kreatora
+          # sieciowego HAOS).
+          key: __VAULT_homeassistant_api_token__
+
+    - Pi-hole:
+        href: https://pihole.example.com
+        description: DNS ad blocking
+        icon: pi-hole
+        widget:
+          type: pihole
+          url: http://10.10.10.70
+          version: 6
+          key: __VAULT_pihole_app_password__
+
+    - Router:
+        href: https://10.10.10.1
+        description: UniFi Cloud Gateway Ultra
+        icon: unifi
+        widget:
+          type: unifi
+          url: https://10.10.10.1
+          key: __VAULT_unifi_api_key__
+          fields:
+            - wan
+            - wlan_users
+            - lan_users
+            - wlan_devices
+
+    - Ghostfolio:
+        href: https://ghostfolio.example.com
+        description: Investment portfolio tracker
+        icon: mdi-finance
+        widget:
+          type: ghostfolio
+          url: http://10.10.10.21:3333
+          key: __VAULT_ghostfolio_api_jwt__

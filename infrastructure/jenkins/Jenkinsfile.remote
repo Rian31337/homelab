@@ -1,0 +1,685 @@
+pipeline {
+    agent any
+
+    environment {
+        INFRA_HOST = '10.10.10.26'
+        INFRA_USER = 'deploy'
+        APPS_HOST  = '10.10.10.21'
+        APPS_USER  = 'deploy'
+        IMMICH_HOST = '10.10.10.72'   // LXC 401 "immich" on Proxmox
+        IMMICH_USER = 'deploy'
+        FRIGATE_HOST = '10.10.10.73'  // LXC 402 "frigate" on Proxmox
+        FRIGATE_USER = 'deploy'
+        JELLYFIN_HOST = '10.10.10.75'  // LXC 404 "jellyfin" on Proxmox
+        JELLYFIN_USER = 'deploy'
+        SSH_KEY    = '/app/jenkins/ssh/id_ed25519'
+        SSH_OPTS   = '-o StrictHostKeyChecking=accept-new -o BatchMode=yes'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    def scmVars = checkout scm
+                    env.PREV_DEPLOYED_COMMIT = scmVars.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: ''
+                }
+            }
+        }
+
+        stage('Detect Changes') {
+            steps {
+                script {
+                    // Diff against the last successfully deployed commit, so several merges
+                    // between builds are all deployed (fallback: HEAD~1).
+                    def base = sh(
+                        script: "c='${env.PREV_DEPLOYED_COMMIT}'; if [ -n \"\$c\" ] && git cat-file -e \"\$c^{commit}\" 2>/dev/null; then echo \"\$c\"; else echo HEAD~1; fi",
+                        returnStdout: true
+                    ).trim()
+                    echo "Zmiany od: ${base}"
+                    def changedFiles = sh(
+                        script: "git diff --name-only ${base} HEAD 2>/dev/null || echo 'ALL'",
+                        returnStdout: true
+                    ).trim()
+                    echo "Zmienione pliki: ${changedFiles}"
+
+                    // --- infra-monitoring VM (10.10.10.26) ---
+                    env.DEPLOY_CADDY              = (changedFiles.contains('infrastructure/caddy/')              || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_PORTAINER          = (changedFiles.contains('infrastructure/portainer/')          || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_HOMEPAGE           = (changedFiles.contains('infrastructure/homepage/')           || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_SCRUTINY           = (changedFiles.contains('monitoring/scrutiny/')              || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_SCRUTINY_EXPORTER  = (changedFiles.contains('monitoring/exporters/scrutiny-exporter/')  || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_PROMETHEUS         = (changedFiles.contains('monitoring/prometheus/')                || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_GRAFANA            = (changedFiles.contains('monitoring/grafana/')                   || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_CADVISOR           = (changedFiles.contains('monitoring/exporters/cadvisor/')        || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_NODE_EXPORTER      = (changedFiles.contains('monitoring/exporters/node-exporter/')   || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_BLACKBOX_EXPORTER  = (changedFiles.contains('monitoring/exporters/blackbox-exporter/') || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_UNPOLLER           = (changedFiles.contains('monitoring/exporters/unpoller/')        || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_AUTH_BACKUP        = (changedFiles.contains('infrastructure/auth-backup/')            || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_ACCESS_SYNC        = (changedFiles.contains('infrastructure/access-sync/')            || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_LLDAP              = (changedFiles.contains('infrastructure/lldap/')                  || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_AUTHELIA           = (changedFiles.contains('infrastructure/authelia/')               || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_MYSPEED            = (changedFiles.contains('infrastructure/myspeed/')                || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_GLANCES            = (changedFiles.contains('monitoring/exporters/glances/')         || changedFiles == 'ALL') ? 'true' : 'false'
+
+                    // --- home-apps VM (10.10.10.21) ---
+                    env.DEPLOY_TREK               = (changedFiles.contains('home/trek/')                               || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_GHOSTFOLIO         = (changedFiles.contains('home/ghostfolio/')                         || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_TWOFAUTH           = (changedFiles.contains('home/2fauth/')                             || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_STIRLING_PDF       = (changedFiles.contains('home/stirling-pdf/')                       || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_MINI_QR            = (changedFiles.contains('home/mini-qr/')                            || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_PORTAINER_AGENT    = (changedFiles.contains('home/portainer-agent/')                    || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_GHOSTFOLIO_IMPORTER = (changedFiles.contains('home/ghostfolio-importer/')             || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_GHOSTFOLIO_BENCHMARK_DCA = (changedFiles.contains('home/ghostfolio-benchmark-dca/')   || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_BARCODE_GENERATOR  = (changedFiles.contains('home/barcode-generator/')                  || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_TWOFAUTH_BACKUP    = (changedFiles.contains('home/2fauth-backup/')                      || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_VAULTWARDEN        = (changedFiles.contains('home/vaultwarden/')                        || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_VAULTWARDEN_BACKUP = (changedFiles.contains('home/vaultwarden-backup/')                 || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_REAPARR            = (changedFiles.contains('home/reaparr/')                            || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_CDA_DOWNLOADER     = (changedFiles.contains('home/cda-downloader/')                     || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_NODE_EXPORTER_APPS = (changedFiles.contains('monitoring/exporters/node-exporter-apps/') || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_CADVISOR_APPS      = (changedFiles.contains('monitoring/exporters/cadvisor-apps/')      || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_GLANCES_APPS       = (changedFiles.contains('monitoring/exporters/glances-apps/')       || changedFiles == 'ALL') ? 'true' : 'false'
+
+                    // --- immich LXC (10.10.10.72) ---
+                    env.DEPLOY_IMMICH             = (changedFiles.contains('home/immich/')                             || changedFiles == 'ALL') ? 'true' : 'false'
+
+                    // --- frigate LXC (10.10.10.73) ---
+                    env.DEPLOY_FRIGATE            = (changedFiles.contains('home/frigate/')                            || changedFiles == 'ALL') ? 'true' : 'false'
+
+                    // --- jellyfin LXC (10.10.10.75) ---
+                    env.DEPLOY_JELLYFIN           = (changedFiles.contains('home/jellyfin/')                           || changedFiles == 'ALL') ? 'true' : 'false'
+                }
+            }
+        }
+
+        // Podstawia __VAULT_<nazwa>__ wartosciami z secrets/vault.yml (Ansible Vault). Haslo Vault: /app/jenkins/.vault_pass
+        // na VM Jenkinsa (nie w gicie). Bez niego build pada, zanim cokolwiek trafi na hosty.
+        stage('Render secrets (Ansible Vault)') {
+            steps {
+                sh '''
+                    test -s /app/jenkins/.vault_pass || { echo "Missing /app/jenkins/.vault_pass on the Jenkins VM"; exit 1; }
+                    docker build -q -t homelab-vault:latest scripts/vault-image
+                    docker run --rm --volumes-from jenkins -u "$(id -u):$(id -g)" -w "$WORKSPACE" \
+                      -e HOME=/tmp -e ANSIBLE_VAULT_PASSWORD_FILE=/app/jenkins/.vault_pass \
+                      homelab-vault:latest python3 scripts/render_secrets.py
+                '''
+            }
+        }
+
+        stage('Deploy Immich (LXC 401)') {
+            when { expression { env.DEPLOY_IMMICH == 'true' } }
+            steps {
+                script {
+                    def remote = "${IMMICH_USER}@${IMMICH_HOST}"
+                    def ssh  = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+                    def scp  = "scp ${SSH_OPTS} -i ${SSH_KEY}"
+
+                    // /app/immich/.env (DB password, storage paths) is created once on the
+                    // host and never committed - refuse to deploy without it.
+                    sh """
+                        ${ssh} 'test -f /app/immich/.env || { echo "Missing /app/immich/.env on ${IMMICH_HOST}"; exit 1; }'
+                        ${scp} home/immich/docker-compose.yaml ${remote}:/app/immich/docker-compose.yaml
+                        ${ssh} 'cd /app/immich && docker compose pull && docker compose up -d --remove-orphans'
+                    """
+                    echo 'Immich: wdrożony'
+                }
+            }
+        }
+
+        stage('Deploy Frigate (LXC 402)') {
+            when { expression { env.DEPLOY_FRIGATE == 'true' } }
+            steps {
+                script {
+                    def remote = "${FRIGATE_USER}@${FRIGATE_HOST}"
+                    def ssh  = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+                    def scp  = "scp ${SSH_OPTS} -i ${SSH_KEY}"
+
+                    // config.yml is only a seed: after the first start Frigate's UI owns
+                    // /app/frigate/config/config.yml, so never overwrite an existing one.
+                    sh """
+                        ${ssh} 'mkdir -p /app/frigate/config'
+                        ${scp} home/frigate/docker-compose.yaml ${remote}:/app/frigate/docker-compose.yaml
+                        ${scp} home/frigate/config.yml ${remote}:/app/frigate/config.seed.yml
+                        ${ssh} 'test -f /app/frigate/config/config.yml || cp /app/frigate/config.seed.yml /app/frigate/config/config.yml'
+                        ${ssh} 'cd /app/frigate && docker compose pull && docker compose up -d --remove-orphans'
+                    """
+                    echo 'Frigate: wdrożony'
+                }
+            }
+        }
+
+        stage('Deploy Jellyfin (LXC 404)') {
+            when { expression { env.DEPLOY_JELLYFIN == 'true' } }
+            steps {
+                script {
+                    def remote = "${JELLYFIN_USER}@${JELLYFIN_HOST}"
+                    def ssh  = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+                    def scp  = "scp ${SSH_OPTS} -i ${SSH_KEY}"
+
+                    sh """
+                        ${ssh} 'mkdir -p /app/jellyfin/config /app/jellyfin/cache'
+                        ${scp} home/jellyfin/docker-compose.yaml ${remote}:/app/jellyfin/docker-compose.yaml
+                        ${ssh} 'cd /app/jellyfin && docker compose pull && docker compose up -d --remove-orphans'
+                    """
+                    echo 'Jellyfin: wdrożony'
+                }
+            }
+        }
+
+        stage('Sync files to infra-monitoring VM') {
+            when {
+                expression {
+                    env.DEPLOY_CADDY == 'true' || env.DEPLOY_PORTAINER == 'true' || env.DEPLOY_HOMEPAGE == 'true' ||
+                    env.DEPLOY_SCRUTINY == 'true' || env.DEPLOY_SCRUTINY_EXPORTER == 'true' || env.DEPLOY_PROMETHEUS == 'true' ||
+                    env.DEPLOY_GRAFANA == 'true' || env.DEPLOY_CADVISOR == 'true' || env.DEPLOY_NODE_EXPORTER == 'true' ||
+                    env.DEPLOY_BLACKBOX_EXPORTER == 'true' || env.DEPLOY_UNPOLLER == 'true' || env.DEPLOY_MYSPEED == 'true' ||
+                    env.DEPLOY_AUTHELIA == 'true' || env.DEPLOY_LLDAP == 'true' || env.DEPLOY_ACCESS_SYNC == 'true' || env.DEPLOY_AUTH_BACKUP == 'true' || env.DEPLOY_GLANCES == 'true'
+                }
+            }
+            steps {
+                script {
+                    def remote = "${INFRA_USER}@${INFRA_HOST}"
+                    def ssh  = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+                    def scp  = "scp ${SSH_OPTS} -i ${SSH_KEY}"
+
+                    if (env.DEPLOY_CADDY == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/caddy/conf'
+                            ${scp} infrastructure/caddy/docker-compose.yaml ${remote}:/app/caddy/docker-compose.yaml
+                            ${scp} infrastructure/caddy/Dockerfile ${remote}:/app/caddy/Dockerfile
+                            ${ssh} 'test -f /app/caddy/.env || { echo "Missing /app/caddy/.env (CLOUDFLARE_API_TOKEN) on the infra VM"; exit 1; }'
+                            ${ssh} 'cd /app/caddy && docker compose build --pull'
+                            ${scp} infrastructure/caddy/Caddyfile ${remote}:/app/caddy/conf/Caddyfile
+                        """
+                    }
+                    if (env.DEPLOY_PORTAINER == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/portainer'
+                            ${scp} infrastructure/portainer/docker-compose.yaml ${remote}:/app/portainer/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_HOMEPAGE == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/homepage/config /app/homepage/images'
+                            ${scp} infrastructure/homepage/docker-compose.yaml ${remote}:/app/homepage/docker-compose.yaml
+                            ${scp} infrastructure/homepage/config/settings.yaml ${remote}:/app/homepage/config/settings.yaml
+                            ${scp} infrastructure/homepage/config/services.yaml ${remote}:/app/homepage/config/services.yaml
+                            ${scp} infrastructure/homepage/config/bookmarks.yaml ${remote}:/app/homepage/config/bookmarks.yaml
+                            ${scp} infrastructure/homepage/config/widgets.yaml ${remote}:/app/homepage/config/widgets.yaml
+                            ${scp} infrastructure/homepage/config/custom.css ${remote}:/app/homepage/config/custom.css
+                            ${scp} infrastructure/homepage/images/reaparr.png ${remote}:/app/homepage/images/reaparr.png
+                            ${ssh} '[ -f /app/homepage/images/logo.gif ] || curl -sL "https://media.tenor.com/McPQygGOuXYAAAAj/gladgers-hacker-gers-guardians-of-galaxy.gif" -o /app/homepage/images/logo.gif'
+                        """
+                    }
+                    if (env.DEPLOY_SCRUTINY == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/scrutiny'
+                            ${scp} monitoring/scrutiny/docker-compose.yaml ${remote}:/app/scrutiny/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_SCRUTINY_EXPORTER == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/scrutiny-exporter'
+                            ${scp} monitoring/exporters/scrutiny-exporter/docker-compose.yaml ${remote}:/app/scrutiny-exporter/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_PROMETHEUS == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/prometheus'
+                            ${scp} monitoring/prometheus/docker-compose.yaml ${remote}:/app/prometheus/docker-compose.yaml
+                            ${scp} monitoring/prometheus/prometheus.yml ${remote}:/app/prometheus/prometheus.yml
+                        """
+                    }
+                    if (env.DEPLOY_GRAFANA == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/grafana/provisioning/datasources /app/grafana/provisioning/dashboards'
+                            ${ssh} 'test -f /app/grafana/.env || { echo "Missing /app/grafana/.env (GRAFANA_OIDC_SECRET) on the infra VM"; exit 1; }'
+                            ${scp} monitoring/grafana/docker-compose.yaml ${remote}:/app/grafana/docker-compose.yaml
+                            ${scp} monitoring/grafana/provisioning/datasources/*.yml ${remote}:/app/grafana/provisioning/datasources/
+                            ${scp} monitoring/grafana/provisioning/dashboards/dashboards.yml ${remote}:/app/grafana/provisioning/dashboards/dashboards.yml
+                            ${scp} monitoring/grafana/provisioning/dashboards/*.json ${remote}:/app/grafana/provisioning/dashboards/
+                        """
+                    }
+                    if (env.DEPLOY_CADVISOR == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/cadvisor'
+                            ${scp} monitoring/exporters/cadvisor/docker-compose.yaml ${remote}:/app/cadvisor/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_NODE_EXPORTER == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/node-exporter'
+                            ${scp} monitoring/exporters/node-exporter/docker-compose.yaml ${remote}:/app/node-exporter/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_BLACKBOX_EXPORTER == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/blackbox-exporter'
+                            ${scp} monitoring/exporters/blackbox-exporter/docker-compose.yaml ${remote}:/app/blackbox-exporter/docker-compose.yaml
+                            ${scp} monitoring/exporters/blackbox-exporter/blackbox.yml ${remote}:/app/blackbox-exporter/blackbox.yml
+                        """
+                    }
+                    if (env.DEPLOY_UNPOLLER == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/unpoller'
+                            ${scp} monitoring/exporters/unpoller/docker-compose.yaml ${remote}:/app/unpoller/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_GLANCES == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/glances'
+                            ${scp} monitoring/exporters/glances/docker-compose.yaml ${remote}:/app/glances/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_AUTH_BACKUP == 'true') {
+                        sh """
+                            ${ssh} 'test -f /app/auth-backup/.env || { echo "Missing /app/auth-backup/.env (BACKUP_PASSPHRASE) on the infra VM"; exit 1; }'
+                            ${scp} infrastructure/auth-backup/docker-compose.yaml infrastructure/auth-backup/Dockerfile infrastructure/auth-backup/backup.sh ${remote}:/app/auth-backup/
+                            ${ssh} 'cd /app/auth-backup && docker compose build'
+                        """
+                    }
+                    if (env.DEPLOY_ACCESS_SYNC == 'true') {
+                        sh """
+                            ${ssh} 'test -f /app/access-sync/.env && test -f /app/access-sync/ssh/id_ed25519 || { echo "Missing /app/access-sync/.env or ssh/id_ed25519 on the infra VM"; exit 1; }'
+                            ${ssh} 'mkdir -p /app/access-sync/state'
+                            ${scp} infrastructure/access-sync/docker-compose.yaml infrastructure/access-sync/Dockerfile infrastructure/access-sync/sync.py infrastructure/access-sync/apps_vm.py ${remote}:/app/access-sync/
+                            ${ssh} 'cd /app/access-sync && docker compose build'
+                        """
+                    }
+                    if (env.DEPLOY_LLDAP == 'true') {
+                        sh """
+                            ${ssh} 'test -f /app/lldap/.env || { echo "Missing /app/lldap/.env on the infra VM"; exit 1; }'
+                            ${ssh} 'mkdir -p /app/lldap/data'
+                            ${scp} infrastructure/lldap/docker-compose.yaml ${remote}:/app/lldap/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_AUTHELIA == 'true') {
+                        sh """
+                            ${ssh} 'test -f /app/authelia/.env && test -f /app/authelia/config/users.yml && test -f /app/authelia/secrets/oidc.pem || { echo "Missing /app/authelia/.env, config/users.yml or secrets/oidc.pem on the infra VM"; exit 1; }'
+                            ${ssh} 'grep -q "^AUTHELIA_NOTIFIER_SMTP_PASSWORD=" /app/authelia/.env || { echo "Missing AUTHELIA_NOTIFIER_SMTP_PASSWORD (Resend key) in /app/authelia/.env on the infra VM"; exit 1; }'
+                            ${scp} infrastructure/authelia/docker-compose.yaml ${remote}:/app/authelia/docker-compose.yaml
+                            ${scp} infrastructure/authelia/configuration.yml ${remote}:/app/authelia/config/configuration.yml
+                        """
+                    }
+                    if (env.DEPLOY_MYSPEED == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/myspeed/data'
+                            ${scp} infrastructure/myspeed/docker-compose.yaml ${remote}:/app/myspeed/docker-compose.yaml
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Sync files to apps VM') {
+            when {
+                expression {
+                    env.DEPLOY_TREK == 'true' || env.DEPLOY_GHOSTFOLIO == 'true' || env.DEPLOY_TWOFAUTH == 'true' || env.DEPLOY_STIRLING_PDF == 'true' || env.DEPLOY_MINI_QR == 'true' ||
+                    env.DEPLOY_NODE_EXPORTER_APPS == 'true' || env.DEPLOY_CADVISOR_APPS == 'true' || env.DEPLOY_PORTAINER_AGENT == 'true' ||
+                    env.DEPLOY_GHOSTFOLIO_IMPORTER == 'true' || env.DEPLOY_GLANCES_APPS == 'true' ||
+                    env.DEPLOY_GHOSTFOLIO_BENCHMARK_DCA == 'true' || env.DEPLOY_BARCODE_GENERATOR == 'true' ||
+                    env.DEPLOY_TWOFAUTH_BACKUP == 'true' || env.DEPLOY_REAPARR == 'true' || env.DEPLOY_CDA_DOWNLOADER == 'true' ||
+                    env.DEPLOY_VAULTWARDEN == 'true' || env.DEPLOY_VAULTWARDEN_BACKUP == 'true'
+                }
+            }
+            steps {
+                script {
+                    def remote = "${APPS_USER}@${APPS_HOST}"
+                    def ssh  = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+                    def scp  = "scp ${SSH_OPTS} -i ${SSH_KEY}"
+
+                    if (env.DEPLOY_TREK == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/trek/data /app/trek/uploads'
+                            ${ssh} 'test -f /app/trek/.env || { echo "Missing /app/trek/.env (OIDC_CLIENT_SECRET) on the apps VM"; exit 1; }'
+                            ${scp} home/trek/docker-compose.yaml ${remote}:/app/trek/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_TWOFAUTH == 'true') {
+                        // 2FAuth container runs as uid/gid 1000 - data dir must be writable by it.
+                        sh """
+                            ${ssh} 'test -f /app/2fauth/.env || { echo "Missing /app/2fauth/.env (OPENID_CLIENT_SECRET) on the apps VM"; exit 1; }'
+                            ${ssh} 'mkdir -p /app/2fauth/data && chown 1000:1000 /app/2fauth/data || true'
+                            ${scp} home/2fauth/docker-compose.yaml ${remote}:/app/2fauth/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_STIRLING_PDF == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/stirling-pdf/configs /app/stirling-pdf/logs /app/stirling-pdf/pipeline /app/stirling-pdf/customFiles'
+                            ${ssh} 'test -f /app/stirling-pdf/.env || { echo "Missing /app/stirling-pdf/.env (SECURITY_OAUTH2_CLIENTSECRET) on the apps VM"; exit 1; }'
+                            ${scp} home/stirling-pdf/docker-compose.yaml ${remote}:/app/stirling-pdf/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_REAPARR == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/reaparr/config /app/reaparr/downloads /app/reaparr/tvshows'
+                            ${scp} home/reaparr/docker-compose.yaml ${remote}:/app/reaparr/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_MINI_QR == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/mini-qr'
+                            ${scp} home/mini-qr/docker-compose.yaml ${remote}:/app/mini-qr/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_GHOSTFOLIO == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/ghostfolio/postgres'
+                            ${ssh} 'test -f /app/ghostfolio/.env || { echo "Missing /app/ghostfolio/.env (OIDC_CLIENT_SECRET) on the apps VM"; exit 1; }'
+                            ${scp} home/ghostfolio/docker-compose.yaml ${remote}:/app/ghostfolio/docker-compose.yaml
+                            ${scp} home/ghostfolio/init-grafana-ro.sql ${remote}:/app/ghostfolio/init-grafana-ro.sql
+                        """
+
+                        // Build the custom fork (Rian31337/ghostfolio) locally on the apps VM
+                        // instead of pulling the upstream image. The repo is now PRIVATE, so the
+                        // clone/fetch needs authentication (a GitHub PAT with at least read-only
+                        // 'Contents' access to this one repo - fine-grained token recommended).
+                        // Token from Ansible Vault (secrets/ghostfolio_fork_token, rendered above); set +x keeps it out of the log.
+                        def ghToken = readFile('secrets/ghostfolio_fork_token').trim()
+                        sh """
+                            set +x
+                            ${ssh} '
+                                set -e
+                                GH_TOKEN="${ghToken}"
+                                REPO_URL="https://x-access-token:\${GH_TOKEN}@github.com/Rian31337/ghostfolio.git"
+                                if [ -d /app/ghostfolio/src/.git ]; then
+                                    cd /app/ghostfolio/src
+                                    git remote set-url origin "\${REPO_URL}"
+                                    git fetch --depth 1 origin main
+                                    git reset --hard origin/main
+                                else
+                                    rm -rf /app/ghostfolio/src
+                                    git clone --depth 1 "\${REPO_URL}" /app/ghostfolio/src
+                                fi
+                                cd /app/ghostfolio/src
+                                docker build -t ghostfolio-fork:latest .
+                            '
+                        """
+                    }
+                    if (env.DEPLOY_NODE_EXPORTER_APPS == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/node-exporter'
+                            ${scp} monitoring/exporters/node-exporter-apps/docker-compose.yaml ${remote}:/app/node-exporter/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_CADVISOR_APPS == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/cadvisor'
+                            ${scp} monitoring/exporters/cadvisor-apps/docker-compose.yaml ${remote}:/app/cadvisor/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_PORTAINER_AGENT == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/portainer-agent'
+                            ${scp} home/portainer-agent/docker-compose.yaml ${remote}:/app/portainer-agent/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_GLANCES_APPS == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/glances'
+                            ${scp} monitoring/exporters/glances-apps/docker-compose.yaml ${remote}:/app/glances/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_GHOSTFOLIO_IMPORTER == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/ghostfolio-importer'
+                            ${ssh} 'docker volume inspect nas-ghostfolio >/dev/null 2>&1 || docker volume create --driver local --opt type=cifs --opt device=//10.10.10.71/ghostfolio --opt o=addr=10.10.10.71,guest,vers=3.1.1,uid=0,gid=0,file_mode=0664,dir_mode=0775 nas-ghostfolio'
+                            ${scp} home/ghostfolio-importer/import.py ${remote}:/app/ghostfolio-importer/import.py
+                            ${scp} home/ghostfolio-importer/Dockerfile ${remote}:/app/ghostfolio-importer/Dockerfile
+                            ${ssh} 'cd /app/ghostfolio-importer && docker build -t ghostfolio-xtb-importer:latest .'
+                        """
+                    }
+                    if (env.DEPLOY_GHOSTFOLIO_BENCHMARK_DCA == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/ghostfolio-benchmark-dca'
+                            ${scp} home/ghostfolio-benchmark-dca/benchmark_dca.py ${remote}:/app/ghostfolio-benchmark-dca/benchmark_dca.py
+                            ${scp} home/ghostfolio-benchmark-dca/Dockerfile ${remote}:/app/ghostfolio-benchmark-dca/Dockerfile
+                            ${scp} home/ghostfolio-benchmark-dca/docker-compose.yaml ${remote}:/app/ghostfolio-benchmark-dca/docker-compose.yaml
+                            ${ssh} 'cd /app/ghostfolio-benchmark-dca && docker build -t ghostfolio-benchmark-dca:latest .'
+                        """
+                    }
+                    if (env.DEPLOY_BARCODE_GENERATOR == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/barcode-generator'
+                            ${scp} home/barcode-generator/app.py ${remote}:/app/barcode-generator/app.py
+                            ${scp} home/barcode-generator/sklepy.csv ${remote}:/app/barcode-generator/sklepy.csv
+                            ${scp} home/barcode-generator/Dockerfile ${remote}:/app/barcode-generator/Dockerfile
+                            ${scp} home/barcode-generator/docker-compose.yaml ${remote}:/app/barcode-generator/docker-compose.yaml
+                            ${ssh} 'cd /app/barcode-generator && docker build -t barcode-generator:latest .'
+                        """
+                    }
+                    if (env.DEPLOY_CDA_DOWNLOADER == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/cda-downloader/data'
+                            ${scp} home/cda-downloader/app.py ${remote}:/app/cda-downloader/app.py
+                            ${scp} home/cda-downloader/Dockerfile ${remote}:/app/cda-downloader/Dockerfile
+                            ${scp} home/cda-downloader/docker-compose.yaml ${remote}:/app/cda-downloader/docker-compose.yaml
+                            ${ssh} 'cd /app/cda-downloader && docker build -t cda-downloader:latest .'
+                        """
+                    }
+                    if (env.DEPLOY_TWOFAUTH_BACKUP == 'true') {
+                        sh """
+                            ${ssh} 'mkdir -p /app/2fauth-backup'
+                            ${scp} home/2fauth-backup/backup.sh ${remote}:/app/2fauth-backup/backup.sh
+                            ${scp} home/2fauth-backup/Dockerfile ${remote}:/app/2fauth-backup/Dockerfile
+                            ${scp} home/2fauth-backup/docker-compose.yaml ${remote}:/app/2fauth-backup/docker-compose.yaml
+                            ${ssh} 'cd /app/2fauth-backup && docker build -t 2fauth-backup:latest .'
+                        """
+                    }
+                    if (env.DEPLOY_VAULTWARDEN == 'true') {
+                        sh """
+                            ${ssh} 'test -f /app/vaultwarden/.env || { echo "Missing /app/vaultwarden/.env (SSO_CLIENT_SECRET, ADMIN_TOKEN, SMTP_PASSWORD) on the apps VM"; exit 1; }'
+                            ${ssh} 'mkdir -p /app/vaultwarden/data'
+                            ${scp} home/vaultwarden/docker-compose.yaml ${remote}:/app/vaultwarden/docker-compose.yaml
+                        """
+                    }
+                    if (env.DEPLOY_VAULTWARDEN_BACKUP == 'true') {
+                        sh """
+                            ${ssh} 'test -f /app/vaultwarden-backup/.env || { echo "Missing /app/vaultwarden-backup/.env (BACKUP_PASSPHRASE) on the apps VM"; exit 1; }'
+                            ${scp} home/vaultwarden-backup/backup.sh ${remote}:/app/vaultwarden-backup/backup.sh
+                            ${scp} home/vaultwarden-backup/Dockerfile ${remote}:/app/vaultwarden-backup/Dockerfile
+                            ${scp} home/vaultwarden-backup/docker-compose.yaml ${remote}:/app/vaultwarden-backup/docker-compose.yaml
+                            ${ssh} 'cd /app/vaultwarden-backup && docker build -t vaultwarden-backup:latest .'
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Validate Caddy Config (remote)') {
+            when { expression { env.DEPLOY_CADDY == 'true' } }
+            steps {
+                sh """
+                    ssh ${SSH_OPTS} -i ${SSH_KEY} ${INFRA_USER}@${INFRA_HOST} \
+                      'docker run --rm -e CLOUDFLARE_API_TOKEN=<dummy-token> -v /app/caddy/conf:/etc/caddy caddy-cloudflare:latest caddy validate --config /etc/caddy/Caddyfile'
+                """
+            }
+        }
+
+        stage('Deploy on infra-monitoring VM (remote)') {
+            when {
+                expression {
+                    env.DEPLOY_CADDY == 'true' || env.DEPLOY_PORTAINER == 'true' || env.DEPLOY_HOMEPAGE == 'true' ||
+                    env.DEPLOY_SCRUTINY == 'true' || env.DEPLOY_SCRUTINY_EXPORTER == 'true' || env.DEPLOY_PROMETHEUS == 'true' ||
+                    env.DEPLOY_GRAFANA == 'true' || env.DEPLOY_CADVISOR == 'true' || env.DEPLOY_NODE_EXPORTER == 'true' ||
+                    env.DEPLOY_BLACKBOX_EXPORTER == 'true' || env.DEPLOY_UNPOLLER == 'true' || env.DEPLOY_MYSPEED == 'true' ||
+                    env.DEPLOY_AUTHELIA == 'true' || env.DEPLOY_LLDAP == 'true' || env.DEPLOY_ACCESS_SYNC == 'true' || env.DEPLOY_AUTH_BACKUP == 'true' || env.DEPLOY_GLANCES == 'true'
+                }
+            }
+            steps {
+                script {
+                    def remote = "${INFRA_USER}@${INFRA_HOST}"
+                    def ssh = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+
+                    if (env.DEPLOY_CADDY == 'true') {
+                        sh "${ssh} 'cd /app/caddy && docker compose up -d && docker exec caddy caddy reload --config /etc/caddy/Caddyfile'"
+                        echo 'Caddy: wdrożony'
+                    }
+                    if (env.DEPLOY_PORTAINER == 'true') {
+                        sh "${ssh} 'cd /app/portainer && docker compose pull && docker compose up -d'"
+                        echo 'Portainer: wdrożony'
+                    }
+                    if (env.DEPLOY_HOMEPAGE == 'true') {
+                        sh "${ssh} 'cd /app/homepage && docker compose pull && docker compose up -d'"
+                        echo 'Homepage: wdrożony'
+                    }
+                    if (env.DEPLOY_SCRUTINY == 'true') {
+                        sh "${ssh} 'cd /app/scrutiny && docker compose pull && docker compose up -d'"
+                        echo 'Scrutiny: wdrożony'
+                    }
+                    if (env.DEPLOY_SCRUTINY_EXPORTER == 'true') {
+                        sh "${ssh} 'cd /app/scrutiny-exporter && docker compose pull && docker compose up -d'"
+                        echo 'Scrutiny Exporter: wdrożony'
+                    }
+                    if (env.DEPLOY_PROMETHEUS == 'true') {
+                        sh "${ssh} 'cd /app/prometheus && docker compose pull && docker compose up -d && sleep 5 && docker exec prometheus wget -qO- --post-data=\"\" http://localhost:9090/-/reload'"
+                        echo 'Prometheus: wdrożony (z hot-reload configu)'
+                    }
+                    if (env.DEPLOY_GRAFANA == 'true') {
+                        sh "${ssh} 'cd /app/grafana && docker compose pull && docker compose up -d'"
+                        echo 'Grafana: wdrożona'
+                    }
+                    if (env.DEPLOY_CADVISOR == 'true') {
+                        sh "${ssh} 'cd /app/cadvisor && docker compose pull && docker compose up -d'"
+                        echo 'cAdvisor: wdrożony'
+                    }
+                    if (env.DEPLOY_NODE_EXPORTER == 'true') {
+                        sh "${ssh} 'cd /app/node-exporter && docker compose pull && docker compose up -d'"
+                        echo 'Node Exporter: wdrożony'
+                    }
+                    if (env.DEPLOY_BLACKBOX_EXPORTER == 'true') {
+                        sh "${ssh} 'cd /app/blackbox-exporter && docker compose pull && docker compose up -d'"
+                        echo 'Blackbox Exporter: wdrożony'
+                    }
+                    if (env.DEPLOY_UNPOLLER == 'true') {
+                        sh "${ssh} 'cd /app/unpoller && docker compose pull && docker compose up -d'"
+                        echo 'UniFi Poller: wdrożony'
+                    }
+                    if (env.DEPLOY_AUTH_BACKUP == 'true') {
+                        // pierwszy backup robi sie przy starcie kontenera - build pada, jesli sie nie udal
+                        sh """
+                            ${ssh} 'cd /app/auth-backup && docker compose up -d --force-recreate && sleep 20 && docker logs auth-backup 2>&1 | tail -5 && docker logs auth-backup 2>&1 | grep -q "OK: auth-"'
+                        """
+                        echo 'auth-backup: wdrożony'
+                    }
+                    if (env.DEPLOY_ACCESS_SYNC == 'true') {
+                        sh "${ssh} 'cd /app/access-sync && docker compose up -d --force-recreate'"
+                        echo 'access-sync: wdrożony'
+                    }
+                    if (env.DEPLOY_LLDAP == 'true') {
+                        sh "${ssh} 'cd /app/lldap && docker compose pull && docker compose up -d'"
+                        echo 'LLDAP: wdrożony'
+                    }
+                    if (env.DEPLOY_AUTHELIA == 'true') {
+                        sh "${ssh} 'cd /app/authelia && docker compose pull && docker compose up -d && docker compose restart authelia'"
+                        echo 'Authelia: wdrożona'
+                    }
+                    if (env.DEPLOY_MYSPEED == 'true') {
+                        sh "${ssh} 'cd /app/myspeed && docker compose pull && docker compose up -d'"
+                        echo 'MySpeed: wdrożony'
+                    }
+                    if (env.DEPLOY_GLANCES == 'true') {
+                        sh "${ssh} 'cd /app/glances && docker compose pull && docker compose up -d'"
+                        echo 'Glances (infra VM): wdrożony'
+                    }
+                }
+            }
+        }
+
+        stage('Deploy on apps VM (remote)') {
+            when {
+                expression {
+                    env.DEPLOY_TREK == 'true' || env.DEPLOY_GHOSTFOLIO == 'true' || env.DEPLOY_TWOFAUTH == 'true' || env.DEPLOY_STIRLING_PDF == 'true' || env.DEPLOY_MINI_QR == 'true' ||
+                    env.DEPLOY_NODE_EXPORTER_APPS == 'true' || env.DEPLOY_CADVISOR_APPS == 'true' || env.DEPLOY_PORTAINER_AGENT == 'true' ||
+                    env.DEPLOY_GLANCES_APPS == 'true' || env.DEPLOY_GHOSTFOLIO_BENCHMARK_DCA == 'true' ||
+                    env.DEPLOY_BARCODE_GENERATOR == 'true' || env.DEPLOY_TWOFAUTH_BACKUP == 'true' || env.DEPLOY_REAPARR == 'true' || env.DEPLOY_CDA_DOWNLOADER == 'true' ||
+                    env.DEPLOY_VAULTWARDEN == 'true' || env.DEPLOY_VAULTWARDEN_BACKUP == 'true'
+                }
+            }
+            steps {
+                script {
+                    def remote = "${APPS_USER}@${APPS_HOST}"
+                    def ssh = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+
+                    if (env.DEPLOY_TREK == 'true') {
+                        sh "${ssh} 'cd /app/trek && docker compose pull && docker compose up -d'"
+                        echo 'Trek: wdrożony'
+                    }
+                    if (env.DEPLOY_TWOFAUTH == 'true') {
+                        sh "${ssh} 'cd /app/2fauth && docker compose pull && docker compose up -d'"
+                        echo '2FAuth: wdrożony'
+                    }
+                    if (env.DEPLOY_STIRLING_PDF == 'true') {
+                        sh "${ssh} 'cd /app/stirling-pdf && docker compose pull && docker compose up -d'"
+                        echo 'Stirling PDF: wdrożony'
+                    }
+                    if (env.DEPLOY_REAPARR == 'true') {
+                        sh "${ssh} 'cd /app/reaparr && docker compose pull && docker compose up -d'"
+                        echo 'Reaparr: wdrożony'
+                    }
+                    if (env.DEPLOY_MINI_QR == 'true') {
+                        sh "${ssh} 'cd /app/mini-qr && docker compose pull && docker compose up -d'"
+                        echo 'Mini QR: wdrożony'
+                    }
+                    if (env.DEPLOY_GHOSTFOLIO == 'true') {
+                        sh "${ssh} 'cd /app/ghostfolio && docker compose pull && docker compose up -d'"
+                        echo 'Ghostfolio: wdrożony'
+                    }
+                    if (env.DEPLOY_NODE_EXPORTER_APPS == 'true') {
+                        sh "${ssh} 'cd /app/node-exporter && docker compose pull && docker compose up -d'"
+                        echo 'Node Exporter (apps VM): wdrożony'
+                    }
+                    if (env.DEPLOY_CADVISOR_APPS == 'true') {
+                        sh "${ssh} 'cd /app/cadvisor && docker compose pull && docker compose up -d'"
+                        echo 'cAdvisor (apps VM): wdrożony'
+                    }
+                    if (env.DEPLOY_PORTAINER_AGENT == 'true') {
+                        sh "${ssh} 'cd /app/portainer-agent && docker compose pull && docker compose up -d'"
+                        echo 'Portainer Agent (apps VM): wdrożony'
+                    }
+                    if (env.DEPLOY_GLANCES_APPS == 'true') {
+                        sh "${ssh} 'cd /app/glances && docker compose pull && docker compose up -d'"
+                        echo 'Glances (apps VM): wdrożony'
+                    }
+                    if (env.DEPLOY_GHOSTFOLIO_BENCHMARK_DCA == 'true') {
+                        sh "${ssh} 'cd /app/ghostfolio-benchmark-dca && docker compose up -d --no-build'"
+                        echo 'Ghostfolio Benchmark DCA: wdrożony'
+                    }
+                    if (env.DEPLOY_BARCODE_GENERATOR == 'true') {
+                        sh "${ssh} 'cd /app/barcode-generator && docker compose up -d --no-build --force-recreate'"
+                        echo 'Barcode Generator: wdrożony'
+                    }
+                    if (env.DEPLOY_CDA_DOWNLOADER == 'true') {
+                        // .env (HA_WEBHOOK_URL) exists only on the VM - not in git
+                        sh "${ssh} 'cd /app/cda-downloader && test -f .env && docker compose up -d --no-build --force-recreate'"
+                        echo 'CDA Downloader: wdrożony'
+                    }
+                    if (env.DEPLOY_TWOFAUTH_BACKUP == 'true') {
+                        // First backup runs right at container start - fail the build if it didn't.
+                        sh """
+                            ${ssh} 'cd /app/2fauth-backup && docker compose up -d --no-build --force-recreate && sleep 15 && docker logs 2fauth-backup 2>&1 | tail -5 && docker logs 2fauth-backup 2>&1 | grep -q "OK: 2fauth-"'
+                        """
+                        echo '2FAuth backup: wdrożony'
+                    }
+                    if (env.DEPLOY_VAULTWARDEN == 'true') {
+                        sh "${ssh} 'cd /app/vaultwarden && docker compose pull && docker compose up -d'"
+                        echo 'Vaultwarden: wdrożony'
+                    }
+                    if (env.DEPLOY_VAULTWARDEN_BACKUP == 'true') {
+                        // Needs the Vaultwarden DB - first backup runs at container start, fail the build if it didn't.
+                        sh """
+                            ${ssh} 'cd /app/vaultwarden-backup && docker compose up -d --no-build --force-recreate && sleep 15 && docker logs vaultwarden-backup 2>&1 | tail -5 && docker logs vaultwarden-backup 2>&1 | grep -q "OK: vaultwarden-"'
+                        """
+                        echo 'Vaultwarden backup: wdrożony'
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always { sh 'git checkout -q -- . || true' }   // usuwa podstawione sekrety z workspace
+        success { echo 'Deploymenty (infra + apps) zakończone pomyślnie!' }
+        failure { echo 'Błąd podczas deploymentów (infra + apps)!' }
+    }
+}

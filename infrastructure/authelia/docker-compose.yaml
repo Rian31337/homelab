@@ -1,0 +1,36 @@
+services:
+  authelia:
+    container_name: authelia
+    image: authelia/authelia:4.39
+    restart: unless-stopped
+    user: '1000:1000'   # pliki w ./config zostaja wlasnoscia deploy (Jenkins moze je nadpisywac przez scp)
+    env_file: .env
+    environment:
+      TZ: Europe/Warsaw
+      X_AUTHELIA_CONFIG_FILTERS: template
+    volumes:
+      - ./config:/config
+      - ./secrets:/secrets:ro
+    depends_on:
+      - redis
+    networks:
+      - proxy
+      - default
+
+  # Sesje Authelii w Redisie (z zapisem na dysk), zeby restart/deploy Authelii nie wylogowywal z Homepage i reszty.
+  redis:
+    container_name: authelia-redis
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - authelia_redis:/data
+    networks:
+      - default
+
+volumes:
+  authelia_redis:
+
+networks:
+  proxy:
+    external: true

@@ -1,0 +1,26 @@
+services:
+  # Node Exporter for the home-apps VM (10.10.10.21).
+  # Port 9100 is published on the host so Prometheus, running on the
+  # separate infra-monitoring VM (10.10.10.26), can scrape it cross-host.
+  node-exporter:
+    container_name: node-exporter
+    image: prom/node-exporter:latest
+    restart: unless-stopped
+    pid: host
+    ports:
+      - 9100:9100
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

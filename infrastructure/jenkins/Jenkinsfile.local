@@ -1,0 +1,152 @@
+pipeline {
+    agent any
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Detect Changes') {
+            steps {
+                script {
+                    def changedFiles = sh(
+                        script: "git diff --name-only HEAD~1 HEAD 2>/dev/null || echo 'ALL'",
+                        returnStdout: true
+                    ).trim()
+                    echo "Zmienione pliki: ${changedFiles}"
+
+                    // --- everything here runs on THIS VM (the Jenkins VM, 10.10.10.97) ---
+                    env.DEPLOY_JENKINS                = (changedFiles.contains('infrastructure/jenkins/')                    || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_NODE_EXPORTER_JENKINS  = (changedFiles.contains('monitoring/exporters/node-exporter-jenkins/') || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_CADVISOR_JENKINS       = (changedFiles.contains('monitoring/exporters/cadvisor-jenkins/')      || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_PORTAINER_AGENT_JENKINS = (changedFiles.contains('monitoring/exporters/portainer-agent-jenkins/') || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_IMPORT_TRIGGER          = (changedFiles.contains('infrastructure/jenkins-import-trigger/')      || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_GLANCES_JENKINS         = (changedFiles.contains('monitoring/exporters/glances-jenkins/')       || changedFiles == 'ALL') ? 'true' : 'false'
+                }
+            }
+        }
+
+        stage('Copy Files (local)') {
+            when {
+                expression {
+                    env.DEPLOY_JENKINS == 'true' || env.DEPLOY_NODE_EXPORTER_JENKINS == 'true' || env.DEPLOY_CADVISOR_JENKINS == 'true' ||
+                    env.DEPLOY_PORTAINER_AGENT_JENKINS == 'true' || env.DEPLOY_IMPORT_TRIGGER == 'true' || env.DEPLOY_GLANCES_JENKINS == 'true'
+                }
+            }
+            steps {
+                script {
+                    if (env.DEPLOY_JENKINS == 'true') {
+                        sh '''
+                            cp infrastructure/jenkins/docker-compose.yaml /app/jenkins/docker-compose.yaml
+                            cp infrastructure/jenkins/Dockerfile /app/jenkins/Dockerfile
+                            cp infrastructure/jenkins/docker-entrypoint.sh /app/jenkins/docker-entrypoint.sh
+                            test -f /app/jenkins/.env || { echo 'Missing /app/jenkins/.env'; exit 1; }
+                            cp infrastructure/jenkins/jenkins.yaml /app/jenkins/jenkins.yaml
+                        '''
+                    }
+                    if (env.DEPLOY_NODE_EXPORTER_JENKINS == 'true') {
+                        sh '''
+                            mkdir -p /app/node-exporter
+                            cp monitoring/exporters/node-exporter-jenkins/docker-compose.yaml /app/node-exporter/docker-compose.yaml
+                        '''
+                    }
+                    if (env.DEPLOY_CADVISOR_JENKINS == 'true') {
+                        sh '''
+                            mkdir -p /app/cadvisor
+                            cp monitoring/exporters/cadvisor-jenkins/docker-compose.yaml /app/cadvisor/docker-compose.yaml
+                        '''
+                    }
+                    if (env.DEPLOY_PORTAINER_AGENT_JENKINS == 'true') {
+                        sh '''
+                            mkdir -p /app/portainer-agent
+                            cp monitoring/exporters/portainer-agent-jenkins/docker-compose.yaml /app/portainer-agent/docker-compose.yaml
+                        '''
+                    }
+                    if (env.DEPLOY_IMPORT_TRIGGER == 'true') {
+                        sh '''
+                            mkdir -p /app/ghostfolio-import-trigger
+                            cp infrastructure/jenkins-import-trigger/docker-compose.yaml /app/ghostfolio-import-trigger/docker-compose.yaml
+                            cp infrastructure/jenkins-import-trigger/Dockerfile /app/ghostfolio-import-trigger/Dockerfile
+                            cp infrastructure/jenkins-import-trigger/server.py /app/ghostfolio-import-trigger/server.py
+                        '''
+                    }
+                    if (env.DEPLOY_GLANCES_JENKINS == 'true') {
+                        sh '''
+                            mkdir -p /app/glances
+                            cp monitoring/exporters/glances-jenkins/docker-compose.yaml /app/glances/docker-compose.yaml
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Build Jenkins Image (local)') {
+            when { expression { env.DEPLOY_JENKINS == 'true' } }
+            steps {
+                sh 'cd /app/jenkins && COMPOSE_PROJECT_NAME=jenkins docker compose build'
+            }
+        }
+
+        stage('Deploy Jenkins (local, self)') {
+            when { expression { env.DEPLOY_JENKINS == 'true' } }
+            steps {
+                sh '''
+                    docker rm -f deployer-jenkins 2>/dev/null || true
+                    docker run -d --name deployer-jenkins \
+                      -v /var/run/docker.sock:/var/run/docker.sock \
+                      -v /app/jenkins:/app/jenkins \
+                      --entrypoint "" jenkins-jenkins:latest \
+                      bash -c "sleep 15 && cd /app/jenkins && COMPOSE_PROJECT_NAME=jenkins docker compose up -d --no-build && docker rm -f deployer-jenkins 2>/dev/null || true"
+                    echo "Jenkins: zaplanowany (restart za ~15s)"
+                '''
+            }
+        }
+
+        stage('Deploy Node Exporter (local)') {
+            when { expression { env.DEPLOY_NODE_EXPORTER_JENKINS == 'true' } }
+            steps {
+                sh 'cd /app/node-exporter && docker compose pull && docker compose up -d'
+                echo 'Node Exporter (jenkins VM): wdrożony'
+            }
+        }
+
+        stage('Deploy cAdvisor (local)') {
+            when { expression { env.DEPLOY_CADVISOR_JENKINS == 'true' } }
+            steps {
+                sh 'cd /app/cadvisor && docker compose pull && docker compose up -d'
+                echo 'cAdvisor (jenkins VM): wdrożony'
+            }
+        }
+
+        stage('Deploy Portainer Agent (local)') {
+            when { expression { env.DEPLOY_PORTAINER_AGENT_JENKINS == 'true' } }
+            steps {
+                sh 'cd /app/portainer-agent && docker compose pull && docker compose up -d'
+                echo 'Portainer Agent (jenkins VM): wdrożony'
+            }
+        }
+
+        stage('Deploy Ghostfolio Import Trigger (local)') {
+            when { expression { env.DEPLOY_IMPORT_TRIGGER == 'true' } }
+            steps {
+                sh 'cd /app/ghostfolio-import-trigger && docker compose up -d --build'
+                echo 'Ghostfolio Import Trigger (jenkins VM): wdrożony'
+            }
+        }
+
+        stage('Deploy Glances (local)') {
+            when { expression { env.DEPLOY_GLANCES_JENKINS == 'true' } }
+            steps {
+                sh 'cd /app/glances && docker compose pull && docker compose up -d'
+                echo 'Glances (jenkins VM): wdrożony'
+            }
+        }
+    }
+
+    post {
+        success { echo 'Deploymenty (jenkins VM) zakończone pomyślnie!' }
+        failure { echo 'Błąd podczas deploymentów (jenkins VM)!' }
+    }
+}

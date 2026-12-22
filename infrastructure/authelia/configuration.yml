@@ -1,0 +1,322 @@
+# Authelia - SSO dla *.example.com (portal: https://auth.example.com).
+# Sekrety (JWT, session, storage, OIDC HMAC) w /app/authelia/.env na VM, klucz OIDC w /app/authelia/secrets/oidc.pem,
+# uzytkownicy w /app/authelia/config/users.yml - nic z tego nie jest w gicie.
+theme: auto
+
+server:
+  address: 'tcp://:9091'
+
+log:
+  level: info
+
+authentication_backend:
+  password_reset:
+    disable: true
+  # konto 'authelia' w LLDAP ma tylko odczyt - hasla zmienia admin w panelu https://users.example.com
+  password_change:
+    disable: true
+  # Uzytkownicy i grupy: LLDAP (panel https://users.example.com). Haslo konta serwisowego 'authelia' w .env (AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD).
+  # Cofniecie dostepu = usuniecie z grupy w LLDAP; Authelia odswieza grupy co refresh_interval.
+  refresh_interval: 5m
+  ldap:
+    implementation: lldap
+    address: ldap://lldap:3890
+    base_dn: dc=example,dc=com
+    user: uid=authelia,ou=people,dc=example,dc=com
+
+# default_policy deny: nowa domena bez reguly = brak dostepu.
+# one_factor = login+haslo. Po dodaniu TOTP/passkey w portalu mozna zmienic na two_factor.
+access_control:
+  default_policy: deny
+  rules:
+    # panel uzytkownikow: haslo + drugi skladnik (passkey albo TOTP)
+    - domain: users.example.com
+      policy: two_factor
+      subject: 'group:admins'
+    - domain: homepage.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-homepage']]
+    - domain: prometheus.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-prometheus']]
+    - domain: scrutiny.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-scrutiny']]
+    - domain: myspeed.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-myspeed']]
+    - domain: qr.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-qr']]
+    - domain: barcode.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-barcode']]
+    - domain: cda.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-cda']]
+    - domain: reaparr.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-reaparr']]
+    - domain: ghostfolio-import.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-ghostfolio-import']]
+    - domain: frigate.example.com
+      policy: one_factor
+      subject: [['group:admins'], ['group:app-frigate']]
+    - domain: vault.example.com
+      resources: ['^/admin([/?].*)?$']
+      policy: two_factor
+      subject: 'group:admins'
+
+session:
+  redis:
+    host: authelia-redis
+    port: 6379
+  cookies:
+    - domain: example.com
+      authelia_url: https://auth.example.com
+      default_redirection_url: https://homepage.example.com
+      expiration: 180d
+      inactivity: 180d
+      remember_me: 180d
+
+# Passkeye (WebAuthn): logowanie bez hasla kluczem z telefonu/Maca (Face ID / Touch ID) albo jako drugi skladnik.
+# Rejestracja: https://auth.example.com/settings -> Two-Factor Authentication -> WebAuthn Credentials (potwierdzenie kodem z maila).
+webauthn:
+  disable: false
+  enable_passkey_login: true
+  experimental_enable_passkey_uv_two_factors: true
+  display_name: example.com
+  attestation_conveyance_preference: indirect
+  timeout: 60 seconds
+  selection_criteria:
+    discoverability: preferred
+    user_verification: preferred
+
+totp:
+  disable: false
+  issuer: example.com
+
+regulation:
+  max_retries: 5
+  find_time: 5m
+  ban_time: 15m
+
+storage:
+  local:
+    path: /config/db.sqlite3
+
+# Kody weryfikacyjne (rejestracja TOTP/passkey, potwierdzenie tozsamosci) ida mailem przez Resend (domena mail.example.com)
+# na adres uzytkownika z LLDAP. Klucz Resend (sending_access, tylko mail.example.com) w /app/authelia/.env
+# jako AUTHELIA_NOTIFIER_SMTP_PASSWORD.
+notifier:
+  smtp:
+    address: 'submissions://smtp.resend.com:465'
+    username: resend
+    sender: 'Authelia <auth@mail.example.com>'
+    identifier: auth.example.com
+    subject: '[example.com] {title}'
+
+identity_providers:
+  oidc:
+    # Polityka dla paneli administracyjnych: tylko grupa 'admins' (reszta dostaje odmowe juz w Authelii).
+    # Stirling-PDF czyta claimy tylko z ID tokena (nie z userinfo) - obejscie opisane w dokumentacji Authelii.
+    claims_policies:
+      stirlingpdf:
+        id_token: [preferred_username, email, name]
+    authorization_policies:
+      app_grafana:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-grafana']]
+      app_immich:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-immich']]
+      app_ghostfolio:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-ghostfolio']]
+      app_trek:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-trek']]
+      app_stirlingpdf:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-stirling']]
+      app_jellyfin:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-jellyfin']]
+      app_2fauth:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-2fauth']]
+      app_vaultwarden:
+        default_policy: deny
+        rules:
+          - policy: two_factor
+            subject: [['group:admins'], ['group:app-vaultwarden']]
+      app_home_assistant:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-homeassistant']]
+      app_jenkins:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-jenkins']]
+      app_proxmox:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-proxmox']]
+      app_portainer:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: [['group:admins'], ['group:app-portainer']]
+      admins_only:
+        default_policy: deny
+        rules:
+          - policy: one_factor
+            subject: 'group:admins'
+    jwks:
+      - key: {{ secret "/secrets/oidc.pem" | mindent 10 "|" | msquote }}
+    clients:
+      - client_id: grafana
+        client_name: Grafana
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_grafana
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - https://grafana.example.com/login/generic_oauth
+        scopes: [openid, profile, email, groups]
+        token_endpoint_auth_method: client_secret_basic
+      - client_id: immich
+        client_name: Immich
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_immich
+        redirect_uris:
+          - https://immich.example.com/auth/login
+          - https://immich.example.com/user-settings
+          - app.immich:///oauth-callback
+        scopes: [openid, profile, email]
+        token_endpoint_auth_method: client_secret_post
+      - client_id: proxmox
+        client_name: Proxmox
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_proxmox
+        redirect_uris:
+          - https://proxmox.example.com
+          - https://proxmox.example.com/
+        scopes: [openid, profile, email, groups]
+        token_endpoint_auth_method: client_secret_basic
+
+      - client_id: portainer
+        client_name: Portainer
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_portainer
+        redirect_uris:
+          - https://portainer.example.com
+          - https://portainer.example.com/
+        scopes: [openid, profile, email, groups]
+        token_endpoint_auth_method: client_secret_basic
+      - client_id: ghostfolio
+        client_name: Ghostfolio
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_ghostfolio
+        redirect_uris:
+          - https://ghostfolio.example.com/api/auth/oidc/callback
+        scopes: [openid, profile, email]
+        token_endpoint_auth_method: client_secret_post
+      - client_id: jenkins
+        client_name: Jenkins
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_jenkins
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - https://jenkins.example.com/securityRealm/finishLogin
+        scopes: [openid, profile, email, groups]
+        token_endpoint_auth_method: client_secret_basic
+      - client_id: home-assistant
+        client_name: Home Assistant
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_home_assistant
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - https://ha.example.com/auth/oidc/callback
+        scopes: [openid, profile, groups]
+        token_endpoint_auth_method: client_secret_post
+      - client_id: trek
+        client_name: Trek
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_trek
+        redirect_uris:
+          - https://trek.example.com/api/auth/oidc/callback
+        scopes: [openid, profile, email, groups]
+        token_endpoint_auth_method: client_secret_post
+      - client_id: stirlingpdf
+        client_name: Stirling PDF
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_stirlingpdf
+        claims_policy: stirlingpdf
+        redirect_uris:
+          - https://pdf.example.com/login/oauth2/code/oidc
+        scopes: [openid, profile, email]
+        token_endpoint_auth_method: client_secret_basic
+      - client_id: jellyfin
+        client_name: Jellyfin
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_jellyfin
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - https://jellyfin.example.com/sso/OID/redirect/authelia
+        scopes: [openid, profile, groups]
+        # wtyczka SSO-Auth 4.0.0.3 (4.0.0.4 uzywa basic przy PAR a post przy tokenie - nie do pogodzenia w Authelii)
+        token_endpoint_auth_method: client_secret_post
+      - client_id: 2fauth
+        client_name: 2FAuth
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_2fauth
+        redirect_uris:
+          - https://2fauth.example.com/socialite/callback/openid
+        scopes: [openid, profile, email]
+        token_endpoint_auth_method: client_secret_post
+      - client_id: vaultwarden
+        client_name: Vaultwarden
+        client_secret: '<hash>'
+        public: false
+        authorization_policy: app_vaultwarden
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - https://vault.example.com/identity/connect/oidc-signin
+        scopes: [openid, profile, email]
+        grant_types: [authorization_code]
+        response_types: [code]
+        token_endpoint_auth_method: client_secret_basic

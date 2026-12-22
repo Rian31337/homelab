@@ -1,0 +1,21 @@
+services:
+  # Portainer Agent - lets the Portainer instance on the infra-monitoring VM
+  # (10.10.10.26) manage Docker on the Jenkins VM remotely, without exposing
+  # the raw Docker API. Add as an environment in Portainer:
+  #   Environments -> Add environment -> Docker Standalone -> Agent
+  #   Environment URL: 10.10.10.97:9001
+  agent:
+    container_name: portainer_agent
+    image: portainer/agent:latest
+    restart: unless-stopped
+    ports:
+      - 9001:9001
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/volumes:/var/lib/docker/volumes
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

@@ -1,0 +1,13 @@
+[Unit]
+Description=Scrutiny Collector Timer (every 15 min)
+# No Requires=scrutiny-collector.service here - it would start the collector
+# immediately at boot (together with the timer), before the hub VM is up.
+
+[Timer]
+# Give the infra-monitoring VM + Scrutiny container time to come up after a host reboot
+OnBootSec=10min
+OnUnitActiveSec=15min
+Unit=scrutiny-collector.service
+
+[Install]
+WantedBy=timers.target

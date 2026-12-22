@@ -1,0 +1,16 @@
+services:
+  # retry-deploy-trigger-3 (fixed teardown permission bug that blocked every prior attempt)
+  myspeed:
+    container_name: myspeed
+    image: docker.io/germannewsmaker/myspeed:latest
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /app/myspeed/data:/myspeed/data
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

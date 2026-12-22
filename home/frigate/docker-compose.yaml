@@ -1,0 +1,48 @@
+# Frigate NVR (LXC 402 "frigate", 10.10.10.73).
+# Docs: https://docs.frigate.video/frigate/installation
+#
+# - /app/frigate/config  -> /config  (config.yml + frigate.db, CT rootfs on local-lvm)
+# - /mnt/frigate         -> /media/frigate (recordings/clips/exports, ZFS nvr/frigate - dedicated
+#                                           Seagate SkyHawk 1TB, never on tank)
+# - /dev/dri/renderD128  - Intel UHD 630 iGPU passed into the CT (VAAPI decode + OpenVINO detector)
+#
+# Web UI: 8971 (authenticated, TLS off - Caddy terminates TLS for frigate.example.com).
+# Port 5000 (unauthenticated API) is NOT published.
+name: frigate
+
+services:
+  frigate:
+    container_name: frigate
+    image: ghcr.io/blakeblackshear/frigate:0.18.4
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: "512mb"   # ~enough for 4-5 cameras at 720p detect; raise when adding more
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    group_add:
+      - "992"   # render group inside the CT (owner of /dev/dri/renderD128)
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /app/frigate/config:/config
+      - /mnt/frigate:/media/frigate
+      - type: tmpfs   # recording segment cache
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    ports:
+      - "8971:8971"         # web UI (auth)
+      - "8554:8554"         # RTSP restream (go2rtc)
+      - "8555:8555/tcp"     # WebRTC
+      - "8555:8555/udp"     # WebRTC
+    environment:
+      LIBVA_DRIVER_NAME: iHD
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

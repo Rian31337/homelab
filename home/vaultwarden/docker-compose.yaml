@@ -1,0 +1,47 @@
+# Vaultwarden (serwer zgodny z Bitwarden) - https://vault.example.com
+# Logowanie tylko przez SSO (Authelia, OIDC) + haslo glowne do odszyfrowania sejfu.
+# Dostep: grupa LLDAP 'app-vaultwarden' (albo 'admins') - polityka app_vaultwarden w Authelii;
+# konto zaklada sie samo przy pierwszym logowaniu SSO, usuniecie z grupy blokuje je (access-sync).
+# Sekrety w /app/vaultwarden/.env na VM (nie w gicie): SSO_CLIENT_SECRET, ADMIN_TOKEN (hash argon2), SMTP_PASSWORD.
+services:
+  vaultwarden:
+    container_name: vaultwarden
+    image: vaultwarden/server:latest
+    restart: unless-stopped
+    ports:
+      # access-sync (infra VM) korzysta z API panelu admina bezposrednio po IP:port
+      - 8088:80/tcp
+    env_file: .env
+    environment:
+      - TZ=Europe/Warsaw
+      - DOMAIN=https://vault.example.com
+      # Konta tylko przez SSO (SSO_SIGNUPS_ALLOWED=true domyslnie); zwykla rejestracja wylaczona
+      - SIGNUPS_ALLOWED=false
+      - INVITATIONS_ALLOWED=false
+      - SHOW_PASSWORD_HINT=false
+      - PASSWORD_HINTS_ALLOWED=false
+      - SSO_ENABLED=true
+      - SSO_ONLY=true
+      - SSO_AUTHORITY=https://auth.example.com
+      - SSO_CLIENT_ID=vaultwarden
+      - SSO_SCOPES=email profile
+      - SSO_PKCE=true
+      # Sesja zarzadzana przez Vaultwarden (Authelia daje refresh token tylko na 90 min);
+      # odebranie dostepu realizuje access-sync (blokada konta + wylogowanie urzadzen)
+      - SSO_AUTH_ONLY_NOT_SESSION=true
+      - SSO_CLIENT_CACHE_EXPIRATION=600
+      # Panel /admin dodatkowo za Authelia (tylko grupa admins, 2FA) w Caddy
+      - ADMIN_SESSION_LIFETIME=20
+      # Maile (powiadomienia o logowaniu, 2FA mailem, weryfikacja) przez Resend
+      - SMTP_HOST=smtp.resend.com
+      - SMTP_PORT=465
+      - SMTP_SECURITY=force_tls
+      - SMTP_USERNAME=resend
+      - SMTP_FROM=vault@mail.example.com
+      - SMTP_FROM_NAME=Vaultwarden
+      # Za Caddy na VM infra (10.10.10.26)
+      - IP_HEADER=X-Forwarded-For
+      - LOG_LEVEL=warn
+      - EXTENDED_LOGGING=true
+    volumes:
+      - /app/vaultwarden/data:/data

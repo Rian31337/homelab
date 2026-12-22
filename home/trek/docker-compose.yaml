@@ -1,0 +1,30 @@
+services:
+  trek:
+    container_name: trek
+    image: mauriceboe/trek:latest
+    restart: unless-stopped
+    ports:
+      - 3000:3000
+    # OIDC_CLIENT_SECRET w /app/trek/.env na VM (nie w gicie)
+    env_file: .env
+    environment:
+      - APP_URL=https://trek.example.com
+      - TRUST_PROXY=1
+      - OIDC_ISSUER=https://auth.example.com
+      - OIDC_CLIENT_ID=trek
+      - OIDC_DISPLAY_NAME=Authelia
+      - OIDC_ONLY=true
+      - OIDC_SCOPE=openid email profile groups
+      - OIDC_ADMIN_CLAIM=groups
+      - OIDC_ADMIN_VALUE=admins
+      - OIDC_USERNAME_CLAIM=preferred_username
+      - ENCRYPTION_KEY=__VAULT_trek_encryption_key__
+    volumes:
+      - /app/trek/data:/app/data
+      - /app/trek/uploads:/app/uploads
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

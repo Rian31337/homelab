@@ -1,0 +1,115 @@
+services:
+  ghostfolio:
+    container_name: ghostfolio
+    # Custom fork (Rian31337/ghostfolio), built locally from source on this
+    # VM by the Jenkins pipeline (see "Deploy on apps VM" stage in
+    # Jenkinsfile.remote) instead of pulling the upstream image. Adds a
+    # simple ROI performance calculation (netPerformance / totalInvestment)
+    # as the default, instead of upstream's ROAI (time-weighted).
+    # rebuild-trigger: auto-redirect do OIDC + trwala sesja (fork #4); holding performance for the 'custom' date range (fork #2, build fix #3)
+    image: ghostfolio-fork:latest
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - 3333:3333
+    environment:
+      - COMPOSE_PROJECT_NAME=ghostfolio
+      - REDIS_HOST=gf-redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=__VAULT_ghostfolio_redis_password__
+      - POSTGRES_DB=ghostfolio-db
+      - POSTGRES_USER=ghostfolio
+      - POSTGRES_PASSWORD=__VAULT_ghostfolio_postgres_password__
+      - ACCESS_TOKEN_SALT=__VAULT_ghostfolio_access_token_salt__
+      - DATABASE_URL=postgresql://ghostfolio:__VAULT_ghostfolio_postgres_password__@gf-postgres:5432/ghostfolio-db?connect_timeout=300
+      - JWT_SECRET_KEY=__VAULT_ghostfolio_jwt_secret_key__
+      # SSO przez Authelie (OIDC); OIDC_CLIENT_SECRET w /app/ghostfolio/.env na VM (nie w gicie).
+      # Logowanie tokenem ukryte w UI; importer/DCA nadal uzywaja /api/v1/auth/anonymous.
+      - ROOT_URL=https://ghostfolio.example.com
+      - ENABLE_FEATURE_AUTH_OIDC=true
+      - ENABLE_FEATURE_AUTH_TOKEN=false
+      - OIDC_ISSUER=https://auth.example.com
+      - OIDC_CLIENT_ID=ghostfolio
+      - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:?brak OIDC_CLIENT_SECRET w /app/ghostfolio/.env}
+      - OIDC_CALLBACK_URL=https://ghostfolio.example.com/api/auth/oidc/callback
+      - 'OIDC_SCOPE=["openid","profile","email"]'
+    depends_on:
+      gf-postgres:
+        condition: service_healthy
+      gf-redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -f http://localhost:3333/api/v1/health']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - proxy
+
+  gf-postgres:
+    container_name: gf-postgres
+    image: docker.io/library/postgres:15-alpine
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - POSTGRES_DB=ghostfolio-db
+      - POSTGRES_USER=ghostfolio
+      - POSTGRES_PASSWORD=__VAULT_ghostfolio_postgres_password__
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -d "$${POSTGRES_DB}" -U $${POSTGRES_USER}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - /app/ghostfolio/postgres:/var/lib/postgresql/data
+      - ./init-grafana-ro.sql:/docker-entrypoint-initdb.d/init-grafana-ro.sql:ro
+    ports:
+      # Grafana runs on a different VM (10.10.10.26); Docker's "proxy"
+      # network is per-host, so this is the only way for it to reach
+      # Postgres. Bound to the LAN IP only (not 0.0.0.0). Grafana connects
+      # as the read-only "grafana_ro" role (see init-grafana-ro.sql), never
+      # with the app's own writable credentials.
+      - 10.10.10.21:5432:5432
+    networks:
+      - proxy
+
+  gf-redis:
+    container_name: gf-redis
+    image: docker.io/library/redis:alpine
+    restart: unless-stopped
+    user: '999:1000'
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - REDIS_PASSWORD=__VAULT_ghostfolio_redis_password__
+    command:
+      - /bin/sh
+      - -c
+      - redis-server --requirepass "$${REDIS_PASSWORD:?REDIS_PASSWORD variable is not set}"
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli --pass "$${REDIS_PASSWORD}" ping | grep PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

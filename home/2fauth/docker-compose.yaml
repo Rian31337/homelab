@@ -1,0 +1,39 @@
+services:
+  2fauth:
+    container_name: 2fauth
+    image: 2fauth/2fauth:latest
+    restart: unless-stopped
+    ports:
+      - 8000:8000/tcp
+    # OPENID_CLIENT_SECRET w /app/2fauth/.env na VM (nie w gicie)
+    env_file: .env
+    environment:
+      - APP_NAME=2FAuth
+      - APP_ENV=production
+      - APP_DEBUG=false
+      - APP_URL=https://2fauth.example.com
+      # Generated with: echo "base64:$(openssl rand -base64 32)"
+      # Do NOT change - encrypted data in the DB depends on it (rotate via APP_PREVIOUS_KEYS).
+      - APP_KEY=__VAULT_twofauth_app_key__
+      - DB_CONNECTION=sqlite
+      - DB_DATABASE=/srv/database/database.sqlite
+      # Behind Caddy on the infra VM (10.10.10.26) - trust X-Forwarded-* headers.
+      - TRUSTED_PROXIES=*
+      - LOG_CHANNEL=daily
+      - LOG_LEVEL=notice
+      - MAIL_MAILER=log
+      # SSO przez Authelie (OIDC) obok zwyklego logowania (haslo / WebAuthn zostaja)
+      - OPENID_AUTHORIZE_URL=https://auth.example.com/api/oidc/authorization
+      - OPENID_TOKEN_URL=https://auth.example.com/api/oidc/token
+      - OPENID_USERINFO_URL=https://auth.example.com/api/oidc/userinfo
+      - OPENID_CLIENT_ID=2fauth
+      - OPENID_HTTP_VERIFY_SSL_PEER=true
+    volumes:
+      # Container runs as uid/gid 1000 - host dir must be writable by it.
+      - /app/2fauth/data:/2fauth
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

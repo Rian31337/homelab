@@ -1,0 +1,143 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+
+  # Prometheus itself
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['prometheus:9090']
+
+  # Docker container metrics
+  - job_name: 'cadvisor'
+    # Overwrite 'instance' (raw ip:port) with our friendly 'vm' label so the
+    # Cadvisor exporter dashboard's "Host" picker shows readable names
+    # instead of ip:port - same technique as the node-exporter job below.
+    relabel_configs:
+      - source_labels: [vm]
+        target_label: instance
+    static_configs:
+      - targets: ['cadvisor:8080']
+        labels:
+          vm: 'infra-monitoring'
+      - targets: ['10.10.10.97:8081']
+        labels:
+          vm: 'jenkins'
+      - targets: ['10.10.10.21:8081']
+        labels:
+          vm: 'apps'
+      # HAOS: no cAdvisor - HA OS only supports Supervisor-managed containers
+      # (extra `docker run` containers mark the system "unsupported").
+
+  # VM host metrics
+  - job_name: 'node-exporter'
+    # NOTE: node-exporter's own 'nodename' label reports the container's
+    # hostname (a random container ID like "2b00f0cd4ee6"), not the VM's real
+    # hostname, since node-exporter doesn't run with --uts host. The Node
+    # Exporter Full Grafana dashboard's "Nodename" and "Instance" variable
+    # pickers showed that container ID / the raw IP:port instead of a
+    # readable name - relabel_configs (pre-scrape) overwrites 'instance' with
+    # our own 'vm' label (set per-target below) so every series is instead
+    # labeled instance="apps"/"haos"/etc, and metric_relabel_configs does the
+    # same for 'nodename' on top of that (belt and suspenders, since some
+    # panels/variables reference nodename specifically).
+    relabel_configs:
+      - source_labels: [vm]
+        target_label: instance
+    metric_relabel_configs:
+      - source_labels: [vm]
+        target_label: nodename
+    static_configs:
+      - targets: ['node-exporter:9100']
+        labels:
+          vm: 'infra-monitoring'
+      - targets: ['10.10.10.97:9100']
+        labels:
+          vm: 'jenkins'
+      - targets: ['10.10.10.21:9100']
+        labels:
+          vm: 'apps'
+      # HAOS: "Prometheus Node Exporter" app (loganmarchione/hassos-addons), host network
+      - targets: ['10.10.10.87:9100']
+        labels:
+          vm: 'haos'
+
+  # Caddy reverse proxy metrics (port 2019)
+  - job_name: 'caddy'
+    static_configs:
+      - targets: ['caddy:2019']
+
+  # Jenkins metrics (prometheus plugin) - Jenkins runs on its own dedicated VM (10.10.10.97)
+  - job_name: 'jenkins'
+    metrics_path: /prometheus
+    static_configs:
+      - targets: ['10.10.10.97:8080']
+
+  # Home Assistant metrics
+  # HAOS VM (10.10.10.87, VMID 104 on Proxmox). The 'prometheus:' integration
+  # has no UI config flow, so it was added directly to /config/configuration.yaml
+  # in HA and HA was restarted to apply it. HA core listens on port 80 on this
+  # VM (not the usual 8123) - the HAOS network onboarding step changed it.
+  - job_name: 'home-assistant'
+    scrape_interval: 60s
+    metrics_path: /api/prometheus
+    authorization:
+      credentials: '__VAULT_homeassistant_api_token__'
+    scheme: http
+    static_configs:
+      - targets: ['10.10.10.87:80']
+
+  # Scrutiny SMART metrics
+  - job_name: 'scrutiny'
+    scrape_interval: 60s
+    static_configs:
+      - targets: ['scrutiny-exporter:9900']
+
+  # Samba metrics
+  # samba_exporter installed natively in the NAS container (LXC 400 fileserver,
+  # 10.10.10.71) via monitoring/exporters/samba-exporter/install.sh - NOT part
+  # of the homelab-deploy pipeline (run install.sh manually once).
+  - job_name: 'samba'
+    static_configs:
+      - targets: ['10.10.10.71:9922']
+
+  # UniFi Poller metrics (UCG Ultra)
+  - job_name: 'unpoller'
+    scrape_interval: 30s
+    static_configs:
+      - targets: ['unpoller:9130']
+
+  # HTTP availability checks
+  - job_name: 'blackbox-http'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://scrutiny:8080/api/health
+          - https://portainer:9443
+          - http://10.10.10.21:8088/alive
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # TCP availability check
+  - job_name: 'blackbox-tcp'
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets:
+          - 10.10.10.71:445
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

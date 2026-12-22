@@ -1,0 +1,83 @@
+pipeline {
+    agent any
+
+    environment {
+        APPS_HOST = '10.10.10.21'
+        APPS_USER = 'deploy'
+        SSH_KEY   = '/app/jenkins/ssh/id_ed25519'
+        SSH_OPTS  = '-o StrictHostKeyChecking=accept-new -o BatchMode=yes'
+        // Input/archive/logs live on the NAS (LXC 400 fileserver, ZFS tank):
+        // smb://10.10.10.71/share/ghostfolio for people, and the guest-only
+        // SMB share //10.10.10.71/ghostfolio (hosts allow = apps VM only)
+        // mounted into the importer containers as a Docker CIFS volume.
+        NAS_VOLUME = 'nas-ghostfolio'
+        NAS_VOLUME_CREATE = "docker volume inspect nas-ghostfolio >/dev/null 2>&1 || docker volume create --driver local --opt type=cifs --opt device=//10.10.10.71/ghostfolio --opt o=addr=10.10.10.71,guest,vers=3.1.1,uid=0,gid=0,file_mode=0664,dir_mode=0775 nas-ghostfolio"
+    }
+
+    stages {
+        stage('Import all zips (oldest first)') {
+            steps {
+                script {
+                    def remote = "${APPS_USER}@${APPS_HOST}"
+                    def ssh = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+
+                    sh "${ssh} '${NAS_VOLUME_CREATE}'"
+
+                    def zips = sh(
+                        script: "${ssh} 'docker run --rm -v ${NAS_VOLUME}:/data alpine sh -c \"ls -tr /data/input/*.zip 2>/dev/null || true\"'",
+                        returnStdout: true
+                    ).trim()
+
+                    if (!zips) {
+                        echo 'No zip file found in smb://10.10.10.71/share/ghostfolio/input - nothing to import.'
+                        return
+                    }
+
+                    // Each zip may hold several XTB accounts (PLN/IKE/IKZE/USD);
+                    // each import only replaces the accounts present in that zip.
+                    // The importer refuses (exit 2, nothing changed) partial-range
+                    // exports - see home/ghostfolio-importer/import.py. Output is
+                    // also in ghostfolio/last_import.log on the NAS share.
+                    sh "${ssh} 'docker run --rm -v ${NAS_VOLUME}:/data alpine sh -c \": > /data/last_import.log\"'"
+                    zips.split('\n').each { zipFile ->
+                        def zipBasename = zipFile.trim().tokenize('/').last()
+                        echo "Importing: ${zipBasename}"
+                        sh """
+                            ${ssh} 'docker run --rm --network proxy \
+                              --env-file /app/ghostfolio-importer/.env \
+                              -v ${NAS_VOLUME}:/data \
+                              ghostfolio-xtb-importer:latest \
+                              "/data/input/${zipBasename}"'
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Diagnose (report duplicate activities)') {
+            steps {
+                script {
+                    def remote = "${APPS_USER}@${APPS_HOST}"
+                    def ssh = "ssh ${SSH_OPTS} -i ${SSH_KEY} ${remote}"
+
+                    // Writes ghostfolio/diagnose_report.txt (readable straight
+                    // from the NAS share) with a per-account activity count and
+                    // any duplicate (type/symbol/date/qty/price) combos still
+                    // left over - does not change data.
+                    sh """
+                        ${ssh} 'docker run --rm --network proxy \
+                          --env-file /app/ghostfolio-importer/.env \
+                          -v ${NAS_VOLUME}:/data \
+                          ghostfolio-xtb-importer:latest \
+                          --diagnose'
+                    """
+                }
+            }
+        }
+    }
+
+    post {
+        success { echo 'XTB -> Ghostfolio import finished!' }
+        failure { echo 'XTB -> Ghostfolio import failed - check console output.' }
+    }
+}

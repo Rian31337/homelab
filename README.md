@@ -1,6 +1,6 @@
 # Homelab
 
-Configuration of my home server: over 25 self-hosted services on Proxmox, with single sign-on, monitoring, backups and automatic deployment from Git.
+Configuration of my home server: over 25 self-hosted services on Proxmox, with single sign-on, monitoring, backups and deployment from Git with Jenkins.
 
 > [!NOTE]
 > This is a **sanitized mirror** of a private repository, updated automatically after every merge.
@@ -43,7 +43,7 @@ flowchart TB
 | **Access** | Services are not exposed to the internet: LAN or Tailscale only. Real Let's Encrypt certificates through DNS-01. |
 | **Single sign-on** | Authelia with OIDC and forward-auth, passkeys and TOTP. Access is granted per app through LLDAP groups, and denied by default. |
 | **Offboarding** | [lldap-access-sync](https://github.com/Rian31337/lldap-access-sync) also revokes accounts and sessions inside the apps. |
-| **Deployment** | A merge triggers Jenkins, which detects changed folders and deploys only those services over SSH. |
+| **Deployment** | A Jenkins pipeline, started with one click after a merge, detects changed folders and deploys only those services over SSH. |
 | **Secrets** | Encrypted with Ansible Vault. Git holds only `__VAULT_name__` placeholders, filled in at deploy time. Some services use `.env` files kept only on the server. |
 | **Monitoring** | Prometheus and Grafana: hosts, containers, disk health, network, file shares and availability checks. |
 | **Backups** | Daily database backups with integrity checks, weekly VM backups, ZFS snapshots, and [encrypted offline USB copies](https://github.com/Rian31337/zfs-usb-backup). |

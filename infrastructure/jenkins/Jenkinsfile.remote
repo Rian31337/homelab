@@ -370,18 +370,16 @@ pipeline {
                             ${scp} home/ghostfolio/init-grafana-ro.sql ${remote}:/app/ghostfolio/init-grafana-ro.sql
                         """
 
-                        // Build the custom fork (Rian31337/ghostfolio) locally on the apps VM
-                        // instead of pulling the upstream image. The repo is now PRIVATE, so the
-                        // clone/fetch needs authentication (a GitHub PAT with at least read-only
-                        // 'Contents' access to this one repo - fine-grained token recommended).
-                        // Token from Ansible Vault (secrets/ghostfolio_fork_token, rendered above); set +x keeps it out of the log.
-                        def ghToken = readFile('secrets/ghostfolio_fork_token').trim()
+                        // Build the custom fork (Rian31337/ghostfolio, private) locally on the apps VM instead of
+                        // pulling the upstream image. Access: read-only deploy key of that one repo, generated on
+                        // the VM (/app/ghostfolio/ssh/id_ed25519, not in git).
                         sh """
-                            set +x
+                            ${ssh} 'test -f /app/ghostfolio/ssh/id_ed25519 || { echo "Missing /app/ghostfolio/ssh/id_ed25519 (deploy key) on the apps VM"; exit 1; }'
+                            ${scp} infrastructure/jenkins/github_known_hosts ${remote}:/app/ghostfolio/ssh/known_hosts
                             ${ssh} '
                                 set -e
-                                GH_TOKEN="${ghToken}"
-                                REPO_URL="https://x-access-token:\${GH_TOKEN}@github.com/Rian31337/ghostfolio.git"
+                                export GIT_SSH_COMMAND="ssh -i /app/ghostfolio/ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/app/ghostfolio/ssh/known_hosts"
+                                REPO_URL="git@github.com:Rian31337/ghostfolio.git"
                                 if [ -d /app/ghostfolio/src/.git ]; then
                                     cd /app/ghostfolio/src
                                     git remote set-url origin "\${REPO_URL}"

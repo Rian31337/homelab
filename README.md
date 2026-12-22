@@ -80,6 +80,7 @@ Tools I wrote for this homelab and published separately:
 [zfs-usb-backup](https://github.com/Rian31337/zfs-usb-backup) ·
 [dvd-auto-rip](https://github.com/Rian31337/dvd-auto-rip) ·
 [lldap-access-sync](https://github.com/Rian31337/lldap-access-sync) ·
+[ha-arrival-sms](https://github.com/Rian31337/ha-arrival-sms) ·
 [cda-downloader](https://github.com/Rian31337/cda-downloader)
 
 ## Known gaps

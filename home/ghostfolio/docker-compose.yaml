@@ -6,7 +6,7 @@ services:
     # Jenkinsfile.remote) instead of pulling the upstream image. Adds a
     # simple ROI performance calculation (netPerformance / totalInvestment)
     # as the default, instead of upstream's ROAI (time-weighted).
-    # rebuild-trigger: auto-redirect do OIDC + trwala sesja (fork #4); holding performance for the 'custom' date range (fork #2, build fix #3)
+    # rebuild-trigger: klucz deploy zamiast tokena; auto-redirect do OIDC + trwala sesja (fork #4); holding performance for the 'custom' date range (fork #2, build fix #3)
     image: ghostfolio-fork:latest
     pull_policy: never
     restart: unless-stopped

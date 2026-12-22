@@ -76,6 +76,7 @@ pipeline {
                     env.DEPLOY_VAULTWARDEN_BACKUP = (changedFiles.contains('home/vaultwarden-backup/')                 || changedFiles == 'ALL') ? 'true' : 'false'
                     env.DEPLOY_REAPARR            = (changedFiles.contains('home/reaparr/')                            || changedFiles == 'ALL') ? 'true' : 'false'
                     env.DEPLOY_CDA_DOWNLOADER     = (changedFiles.contains('home/cda-downloader/')                     || changedFiles == 'ALL') ? 'true' : 'false'
+                    env.DEPLOY_ASTERISK           = (changedFiles.contains('home/asterisk/')                           || changedFiles == 'ALL') ? 'true' : 'false'
                     env.DEPLOY_NODE_EXPORTER_APPS = (changedFiles.contains('monitoring/exporters/node-exporter-apps/') || changedFiles == 'ALL') ? 'true' : 'false'
                     env.DEPLOY_CADVISOR_APPS      = (changedFiles.contains('monitoring/exporters/cadvisor-apps/')      || changedFiles == 'ALL') ? 'true' : 'false'
                     env.DEPLOY_GLANCES_APPS       = (changedFiles.contains('monitoring/exporters/glances-apps/')       || changedFiles == 'ALL') ? 'true' : 'false'
@@ -319,7 +320,7 @@ pipeline {
                     env.DEPLOY_GHOSTFOLIO_IMPORTER == 'true' || env.DEPLOY_GLANCES_APPS == 'true' ||
                     env.DEPLOY_GHOSTFOLIO_BENCHMARK_DCA == 'true' || env.DEPLOY_BARCODE_GENERATOR == 'true' ||
                     env.DEPLOY_TWOFAUTH_BACKUP == 'true' || env.DEPLOY_REAPARR == 'true' || env.DEPLOY_CDA_DOWNLOADER == 'true' ||
-                    env.DEPLOY_VAULTWARDEN == 'true' || env.DEPLOY_VAULTWARDEN_BACKUP == 'true'
+                    env.DEPLOY_VAULTWARDEN == 'true' || env.DEPLOY_VAULTWARDEN_BACKUP == 'true' || env.DEPLOY_ASTERISK == 'true'
                 }
             }
             steps {
@@ -453,6 +454,15 @@ pipeline {
                             ${scp} home/cda-downloader/Dockerfile ${remote}:/app/cda-downloader/Dockerfile
                             ${scp} home/cda-downloader/docker-compose.yaml ${remote}:/app/cda-downloader/docker-compose.yaml
                             ${ssh} 'cd /app/cda-downloader && docker build -t cda-downloader:latest .'
+                        """
+                    }
+                    if (env.DEPLOY_ASTERISK == 'true') {
+                        // pjsip.conf zawiera haslo SIP (z Vaulta) - katalog tylko dla wlasciciela
+                        sh """
+                            ${ssh} 'mkdir -p /app/asterisk/conf && chmod 700 /app/asterisk/conf'
+                            ${scp} home/asterisk/docker-compose.yaml home/asterisk/Dockerfile home/asterisk/entrypoint.sh ${remote}:/app/asterisk/
+                            ${scp} home/asterisk/*.conf ${remote}:/app/asterisk/conf/
+                            ${ssh} 'cd /app/asterisk && docker build -t asterisk-voip:latest .'
                         """
                     }
                     if (env.DEPLOY_TWOFAUTH_BACKUP == 'true') {
@@ -591,7 +601,7 @@ pipeline {
                     env.DEPLOY_NODE_EXPORTER_APPS == 'true' || env.DEPLOY_CADVISOR_APPS == 'true' || env.DEPLOY_PORTAINER_AGENT == 'true' ||
                     env.DEPLOY_GLANCES_APPS == 'true' || env.DEPLOY_GHOSTFOLIO_BENCHMARK_DCA == 'true' ||
                     env.DEPLOY_BARCODE_GENERATOR == 'true' || env.DEPLOY_TWOFAUTH_BACKUP == 'true' || env.DEPLOY_REAPARR == 'true' || env.DEPLOY_CDA_DOWNLOADER == 'true' ||
-                    env.DEPLOY_VAULTWARDEN == 'true' || env.DEPLOY_VAULTWARDEN_BACKUP == 'true'
+                    env.DEPLOY_VAULTWARDEN == 'true' || env.DEPLOY_VAULTWARDEN_BACKUP == 'true' || env.DEPLOY_ASTERISK == 'true'
                 }
             }
             steps {
@@ -651,6 +661,13 @@ pipeline {
                         // .env (HA_WEBHOOK_URL) exists only on the VM - not in git
                         sh "${ssh} 'cd /app/cda-downloader && test -f .env && docker compose up -d --no-build --force-recreate'"
                         echo 'CDA Downloader: wdrożony'
+                    }
+                    if (env.DEPLOY_ASTERISK == 'true') {
+                        // build pada, jesli Asterisk nie zarejestrowal sie w ipfon
+                        sh """
+                            ${ssh} 'cd /app/asterisk && docker compose up -d --no-build --force-recreate && sleep 20 && docker exec asterisk asterisk -rx "pjsip show registrations" | grep Registered'
+                        """
+                        echo 'Asterisk: wdrożony'
                     }
                     if (env.DEPLOY_TWOFAUTH_BACKUP == 'true') {
                         // First backup runs right at container start - fail the build if it didn't.

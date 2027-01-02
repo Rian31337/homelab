@@ -1,0 +1,22 @@
+services:
+  alertmanager:
+    container_name: alertmanager
+    image: prom/alertmanager:latest
+    restart: unless-stopped
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+      # jedna instancja - bez klastra
+      - '--cluster.listen-address='
+    networks:
+      - proxy
+
+volumes:
+  alertmanager_data:
+
+networks:
+  proxy:
+    external: true

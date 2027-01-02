@@ -1,0 +1,15 @@
+services:
+  scrutiny-exporter:
+    container_name: scrutiny-exporter
+    image: ghcr.io/jianyun8023/scrutiny-exporter:latest
+    restart: unless-stopped
+    environment:
+      - SCRUTINY_API_URL=http://scrutiny:8080
+      - EXPORTER_PORT=9900
+      - CACHE_DURATION=60
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

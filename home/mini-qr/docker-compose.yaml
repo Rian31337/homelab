@@ -1,0 +1,16 @@
+services:
+  mini-qr:
+    container_name: mini-qr
+    # Static Vue app served by nginx inside the image (container port 8080).
+    # Upstream compose adds an extra nginx-proxy in front - not needed, Caddy does that.
+    image: ghcr.io/lyqht/mini-qr:latest
+    restart: unless-stopped
+    ports:
+      - 8085:8080
+    mem_limit: 128m
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

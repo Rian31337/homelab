@@ -1,0 +1,45 @@
+services:
+  stirling-pdf:
+    container_name: stirling-pdf
+    image: docker.stirlingpdf.com/stirlingtools/stirling-pdf:latest
+    restart: unless-stopped
+    ports:
+      - 8080:8080
+    env_file: .env
+    environment:
+      # Login is ON by default - first login: admin / stirling (change immediately).
+      - SECURITY_ENABLELOGIN=true
+      # SSO przez Authelie (OIDC); SECURITY_OAUTH2_CLIENTSECRET w /app/stirling-pdf/.env na VM (nie w gicie)
+      - SECURITY_LOGINMETHOD=oauth2
+      - SECURITY_SSOAUTOLOGIN=true
+      - SECURITY_OAUTH2_ENABLED=true
+      - SECURITY_OAUTH2_AUTOCREATEUSER=true
+      - SECURITY_OAUTH2_BLOCKREGISTRATION=false
+      - SECURITY_OAUTH2_ISSUER=https://auth.example.com
+      - SECURITY_OAUTH2_CLIENTID=stirlingpdf
+      - SECURITY_OAUTH2_SCOPES=openid,profile,email
+      - SECURITY_OAUTH2_USEASUSERNAME=preferred_username
+      - SECURITY_OAUTH2_PROVIDER=oidc
+      - SECURITY_OAUTH2_REDIRECTBASEURL=https://pdf.example.com
+      - SYSTEM_DEFAULTLOCALE=pl-PL
+      - SYSTEM_ROOTURIPATH=/
+    volumes:
+      - /app/stirling-pdf/configs:/configs
+      - /app/stirling-pdf/logs:/logs
+      - /app/stirling-pdf/pipeline:/pipeline
+      - /app/stirling-pdf/customFiles:/customFiles
+    # Proxmox host RAM is overcommitted - cap the JVM/LibreOffice container.
+    mem_limit: 2g
+    # Healthcheck z obrazu dokleja SYSTEM_ROOTURIPATH=/ do adresu (//api/...) i zawsze zwraca blad.
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fs --max-time 10 http://localhost:8080/api/v1/info/status || exit 1']
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 120s
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

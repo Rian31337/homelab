@@ -1,0 +1,25 @@
+# Daily backup of the 2FAuth DB (/app/2fauth/data/database.sqlite) to the NAS:
+# ZFS tank/backups/2fauth, via the guest-only SMB share //10.10.10.71/backup-2fauth
+# (hosts allow = apps VM only, not browseable). Image built on the apps VM by homelab-deploy.
+services:
+  2fauth-backup:
+    container_name: 2fauth-backup
+    image: 2fauth-backup:latest
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Warsaw
+      - BACKUP_HOUR=3
+      - KEEP=30
+    volumes:
+      - /app/2fauth/data:/source
+      - nas-2fauth-backup:/backup
+    network_mode: none
+
+volumes:
+  nas-2fauth-backup:
+    name: nas-2fauth-backup
+    driver: local
+    driver_opts:
+      type: cifs
+      device: //10.10.10.71/backup-2fauth
+      o: addr=10.10.10.71,guest,vers=3.1.1,uid=1000,gid=1000,file_mode=0640,dir_mode=0750

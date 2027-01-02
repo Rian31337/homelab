@@ -1,0 +1,28 @@
+# Codzienny, szyfrowany backup LLDAP + Authelii na NAS: ZFS tank/backups/auth przez udzial SMB
+# //10.10.10.71/backup-auth (guest, niewidoczny, hosts allow = infra VM + Proxmox).
+# BACKUP_PASSPHRASE w /app/auth-backup/.env na VM (kopia w Keychainie: auth-backup-passphrase).
+services:
+  auth-backup:
+    container_name: auth-backup
+    build: .
+    image: auth-backup:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - TZ=Europe/Warsaw
+      - BACKUP_HOUR=3
+      - KEEP=30
+    volumes:
+      - /app/lldap:/lldap:ro
+      - /app/authelia:/authelia:ro
+      - nas-auth-backup:/backup
+    network_mode: none
+
+volumes:
+  nas-auth-backup:
+    name: nas-auth-backup
+    driver: local
+    driver_opts:
+      type: cifs
+      device: //10.10.10.71/backup-auth
+      o: addr=10.10.10.71,guest,vers=3.1.1,uid=1000,gid=1000,file_mode=0640,dir_mode=0750

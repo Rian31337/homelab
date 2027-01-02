@@ -1,0 +1,21 @@
+services:
+  obligacje:
+    container_name: obligacje
+    # Upstream's ghcr.io image is not public, so it is built on the apps VM from the tagged source.
+    build: https://github.com/maciekmm/obligacje.git#v0.7.0
+    image: obligacje:v0.7.0
+    pull_policy: never
+    restart: unless-stopped
+    # No published port: only Ghostfolio uses it (http://obligacje.internal:8080 on the proxy network).
+    volumes:
+      - ./data:/data
+    mem_limit: 1g
+    networks:
+      proxy:
+        aliases:
+          # Ghostfolio rejects scraper URLs whose host has no dot.
+          - obligacje.internal
+
+networks:
+  proxy:
+    external: true

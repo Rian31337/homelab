@@ -1,0 +1,57 @@
+karma:
+  name: Homelab
+
+# Logowanie robi Authelia (forward-auth w Caddy); login z naglowka trafia do pola autora wyciszenia.
+authentication:
+  header:
+    name: Remote-User
+    value_re: (.+)
+
+alertmanager:
+  interval: 30s
+  servers:
+    - name: homelab
+      uri: http://alertmanager:9093
+      timeout: 10s
+      # wyciszenia ida przez karme, bo Alertmanager nie jest wystawiony
+      proxy: true
+
+annotations:
+  order: [summary, description]
+
+labels:
+  order: [severity, category, target, alertname, instance]
+  strip: [buildable, repo, host_id, wwn, protocol, nodename, vm]
+  color:
+    static: [target]
+    unique: [category]
+    custom:
+      severity:
+        - value: critical
+          color: '#c4162a'
+        - value: warning
+          color: '#ff780a'
+        - value: info
+          color: '#3274d9'
+
+grid:
+  sorting:
+    order: label
+    label: severity
+    reverse: false
+    customValues:
+      labels:
+        severity:
+          critical: 1
+          warning: 2
+          info: 3
+
+ui:
+  refresh: 30s
+  colorTitlebar: true
+
+# Linki w alertach prowadza na publiczny adres za Authelia, a karma pyta o historie Prometheusa bezposrednio.
+history:
+  rewrite:
+    - source: https://prometheus.example.com
+      uri: http://prometheus:9090

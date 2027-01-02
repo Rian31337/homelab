@@ -1,0 +1,9 @@
+[Unit]
+Description=Metryki Proxmoxa dla Prometheusa (ZFS, LVM, VM/LXC, kopie zapasowe)
+After=zfs.target pve-cluster.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-metrics
+TimeoutStartSec=120
+Nice=10

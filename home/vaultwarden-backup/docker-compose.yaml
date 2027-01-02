@@ -1,0 +1,27 @@
+# Codzienny, szyfrowany backup Vaultwardena (/app/vaultwarden/data) na NAS: ZFS tank/backups/vaultwarden
+# przez udzial SMB //10.10.10.71/backup-vaultwarden (guest, niewidoczny, hosts allow = apps VM + Proxmox).
+# BACKUP_PASSPHRASE w /app/vaultwarden-backup/.env na VM (kopia w Keychainie: vaultwarden-backup-passphrase).
+# Obraz budowany na VM apps przez homelab-deploy.
+services:
+  vaultwarden-backup:
+    container_name: vaultwarden-backup
+    image: vaultwarden-backup:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - TZ=Europe/Warsaw
+      - BACKUP_HOUR=3
+      - KEEP=30
+    volumes:
+      - /app/vaultwarden/data:/source:ro
+      - nas-vaultwarden-backup:/backup
+    network_mode: none
+
+volumes:
+  nas-vaultwarden-backup:
+    name: nas-vaultwarden-backup
+    driver: local
+    driver_opts:
+      type: cifs
+      device: //10.10.10.71/backup-vaultwarden
+      o: addr=10.10.10.71,guest,vers=3.1.1,uid=0,gid=0,file_mode=0600,dir_mode=0700

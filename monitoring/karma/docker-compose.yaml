@@ -1,0 +1,15 @@
+services:
+  karma:
+    container_name: karma
+    image: ghcr.io/prymitive/karma:latest
+    restart: unless-stopped
+    environment:
+      - CONFIG_FILE=/karma.yaml
+    volumes:
+      - ./karma.yaml:/karma.yaml:ro
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

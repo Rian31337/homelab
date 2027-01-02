@@ -1,0 +1,23 @@
+services:
+  # Glances (web server mode) for the dedicated Jenkins VM (10.10.10.97).
+  # Port 61208 is published on the host so Homepage, running on the
+  # separate infra-monitoring VM (10.10.10.26), can reach it cross-host.
+  glances:
+    container_name: glances
+    image: nicolargo/glances:4.5.10-full
+    restart: unless-stopped
+    pid: host
+    ports:
+      - 61208:61208
+    volumes:
+      - /:/rootfs:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      - GLANCES_OPT=-w
+      - TZ=Europe/Warsaw
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

@@ -1,0 +1,645 @@
+# Alerty homelaba. Dashboard: "Alerty - Homelab" (monitoring/grafana/provisioning/dashboards/homelab-alerts.json).
+#
+# Etykiety wspolne: severity (critical = dziala teraz albo tracisz dane, warning = do ogarniecia, info = do wiadomosci),
+# category (kolumna/filtr na dashboardzie), target (czego dotyczy alert, czytelnie).
+groups:
+  - name: dostepnosc
+    rules:
+      - alert: HostDown
+        expr: up{job="node-exporter"} == 0
+        for: 3m
+        labels:
+          severity: critical
+          category: dostepnosc
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: 'Host {{ $labels.instance }} nie odpowiada'
+          description: 'Node Exporter na {{ $labels.instance }} jest niedostepny od 3 minut - maszyna lezy albo nie ma sieci.'
+
+      - alert: TargetDown
+        expr: up{job!="node-exporter"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          category: dostepnosc
+          target: '{{ $labels.job }} ({{ $labels.instance }})'
+        annotations:
+          summary: 'Prometheus nie zbiera metryk: {{ $labels.job }}'
+          description: 'Scrape {{ $labels.instance }} nie dziala od 5 minut. Alerty oparte na tych metrykach sa slepe.'
+
+      # Kod HTTP zamiast probe_success: uslugi za Authelia odpowiadaja sondzie 401, a Jenkins 403 - to nie awaria.
+      - alert: ServiceDown
+        expr: probe_http_status_code{job="blackbox-https"} == 0 or probe_http_status_code{job="blackbox-https"} >= 500
+        for: 5m
+        labels:
+          severity: critical
+          category: dostepnosc
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: '{{ $labels.instance }} nie dziala'
+          description: 'Kod HTTP {{ $value }} od 5 minut (0 = brak odpowiedzi, 502 = Caddy nie widzi backendu).'
+
+      - alert: ProbeFailed
+        expr: probe_success{job=~"blackbox-http|blackbox-tcp"} == 0
+        for: 5m
+        labels:
+          severity: critical
+          category: dostepnosc
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: 'Sonda {{ $labels.instance }} nie przechodzi'
+          description: 'Usluga nie odpowiada bezposrednio (z pominieciem Caddy) od 5 minut.'
+
+      - alert: CertificateExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox-https"} - time()) / 86400 < 14
+        for: 1h
+        labels:
+          severity: warning
+          category: dostepnosc
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: 'Certyfikat {{ $labels.instance }} wygasa za {{ $value | printf "%.0f" }} dni'
+          description: 'Caddy odnawia certyfikaty ok. 30 dni przed koncem, wiec odnowienie nie dziala. Sprawdz logi Caddy i token Cloudflare.'
+
+  - name: hosty
+    rules:
+      - alert: HostHighCpu
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 90
+        for: 15m
+        labels:
+          severity: warning
+          category: hosty
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: 'CPU {{ $labels.instance }}: {{ $value | printf "%.0f" }}%'
+          description: 'Zuzycie CPU powyzej 90% od 15 minut.'
+
+      # VM Jenkinsa (1 GB RAM) normalnie trzyma ok. 85%, stad wysoki prog i dlugie "for".
+      - alert: HostHighMemory
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 30m
+        labels:
+          severity: warning
+          category: hosty
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: 'RAM {{ $labels.instance }}: {{ $value | printf "%.0f" }}%'
+          description: 'Zuzycie RAM powyzej 90% od 30 minut.'
+
+      - alert: HostOomKill
+        expr: increase(node_vmstat_oom_kill[15m]) > 0
+        labels:
+          severity: critical
+          category: hosty
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: 'OOM killer na {{ $labels.instance }}'
+          description: 'Zabraklo RAM i jadro ubilo proces. Sprawdz: dmesg -T | grep -i oom'
+
+      # Po urzadzeniu, nie po mountpoincie: HAOS ma ten sam dysk podmontowany w kilku miejscach.
+      - alert: HostDiskSpaceLow
+        expr: |
+          max by (instance, device) (
+            100 * (1 - node_filesystem_avail_bytes{fstype="ext4",device!~"/dev/zram.*"} / node_filesystem_size_bytes)
+          ) > 80
+        for: 15m
+        labels:
+          severity: warning
+          category: hosty
+          target: '{{ $labels.instance }} {{ $labels.device }}'
+        annotations:
+          summary: 'Dysk {{ $labels.instance }}: {{ $value | printf "%.0f" }}% zajete'
+          description: '{{ $labels.device }} ma mniej niz 20% wolnego miejsca. Najczesciej pomaga: docker system prune'
+
+      - alert: HostDiskSpaceCritical
+        expr: |
+          max by (instance, device) (
+            100 * (1 - node_filesystem_avail_bytes{fstype="ext4",device!~"/dev/zram.*"} / node_filesystem_size_bytes)
+          ) > 90
+        for: 5m
+        labels:
+          severity: critical
+          category: hosty
+          target: '{{ $labels.instance }} {{ $labels.device }}'
+        annotations:
+          summary: 'Dysk {{ $labels.instance }} prawie pelny: {{ $value | printf "%.0f" }}%'
+          description: '{{ $labels.device }} ma mniej niz 10% wolnego miejsca - kontenery i bazy zaraz przestana zapisywac.'
+
+      - alert: HostDiskWillFill
+        expr: |
+          max by (instance, device) (
+            predict_linear(node_filesystem_avail_bytes{fstype="ext4",device!~"/dev/zram.*"}[1d], 3 * 86400) < 0
+            and
+            node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.4
+          )
+        for: 1h
+        labels:
+          severity: warning
+          category: hosty
+          target: '{{ $labels.instance }} {{ $labels.device }}'
+        annotations:
+          summary: 'Dysk {{ $labels.instance }} zapelni sie w ciagu 3 dni'
+          description: 'Przy tempie z ostatniej doby na {{ $labels.device }} skonczy sie miejsce.'
+
+      - alert: HostFilesystemReadOnly
+        expr: node_filesystem_readonly{fstype="ext4",mountpoint="/"} == 1
+        for: 1m
+        labels:
+          severity: critical
+          category: hosty
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: 'System plikow {{ $labels.instance }} tylko do odczytu'
+          description: 'Jadro przelaczylo / w tryb ro - zwykle blad dysku albo uszkodzony ext4.'
+
+      - alert: HostClockSkew
+        expr: abs(node_timex_offset_seconds) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          category: hosty
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: 'Zegar {{ $labels.instance }} rozjechany'
+          description: 'Zegar odbiega od NTP o ponad 0,5 s. Kody 2FA i logowanie SSO moga nie dzialac.'
+
+      - alert: HostRebooted
+        expr: time() - node_boot_time_seconds < 900
+        labels:
+          severity: info
+          category: hosty
+          target: '{{ $labels.instance }}'
+        annotations:
+          summary: '{{ $labels.instance }} uruchomil sie ponownie'
+          description: 'Restart w ciagu ostatnich 15 minut.'
+
+  - name: kontenery
+    rules:
+      # Kontener z docker compose widziany w ciagu doby, ktorego teraz nie ma. Po celowym usunieciu alert znika sam po 24 h.
+      # Nazwy nadane przez compose (projekt-usluga-1, projekt-usluga-run-abc123) to proby i jednorazowe uruchomienia:
+      # wszystko z repo ma container_name.
+      - alert: ContainerDown
+        expr: |
+          (
+            max by (instance, name) (last_over_time(container_last_seen{name!="",name!~".+-([0-9]+|run-[0-9a-f]+)",container_label_com_docker_compose_project!=""}[1d]))
+            unless on (instance, name)
+            max by (instance, name) (container_last_seen{name!=""})
+          )
+          and on (instance) up{job="cadvisor"} == 1
+        for: 5m
+        labels:
+          severity: critical
+          category: kontenery
+          target: '{{ $labels.name }} ({{ $labels.instance }})'
+        annotations:
+          summary: 'Kontener {{ $labels.name }} nie dziala'
+          description: 'Kontener na {{ $labels.instance }} zatrzymal sie ponad 5 minut temu. Sprawdz: docker logs {{ $labels.name }}'
+
+      # 1 = healthy, 0 = unhealthy, -1 = kontener nie ma healthchecka
+      - alert: ContainerUnhealthy
+        expr: max by (instance, name) (container_health_state{name!=""}) == 0
+        for: 15m
+        labels:
+          severity: warning
+          category: kontenery
+          target: '{{ $labels.name }} ({{ $labels.instance }})'
+        annotations:
+          summary: 'Kontener {{ $labels.name }} jest unhealthy'
+          description: 'Kontener na {{ $labels.instance }} dziala, ale od 15 minut nie przechodzi healthchecka. Sprawdz: docker inspect {{ $labels.name }}'
+
+      # Restart zeruje licznik CPU; container_start_time_seconds to data utworzenia kontenera i restartu nie pokazuje.
+      - alert: ContainerRestarting
+        expr: sum by (instance, name) (resets(container_cpu_usage_seconds_total{name!=""}[30m])) > 3
+        labels:
+          severity: warning
+          category: kontenery
+          target: '{{ $labels.name }} ({{ $labels.instance }})'
+        annotations:
+          summary: 'Kontener {{ $labels.name }} restartuje sie w petli'
+          description: '{{ $value }} restartow w 30 minut na {{ $labels.instance }}.'
+
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          max by (instance, name) (
+            100 * container_memory_working_set_bytes{name!=""} / (container_spec_memory_limit_bytes{name!=""} > 0)
+          ) > 90
+        for: 10m
+        labels:
+          severity: warning
+          category: kontenery
+          target: '{{ $labels.name }} ({{ $labels.instance }})'
+        annotations:
+          summary: 'Kontener {{ $labels.name }}: {{ $value | printf "%.0f" }}% limitu RAM'
+          description: 'Blisko mem_limit - Docker niedlugo ubije kontener. Zwieksz limit w docker-compose.'
+
+  - name: dyski
+    rules:
+      # Scrutiny pamieta tez odlaczone dyski (USB, stare), dlatego liczy sie tylko status z ostatnich 48 h.
+      - alert: DiskSmartFailed
+        expr: |
+          (scrutiny_device_status == 1 or scrutiny_device_status == 3)
+          and on (wwn) time() - scrutiny_smart_collector_timestamp / 1000 < 172800
+        for: 5m
+        labels:
+          severity: critical
+          category: dyski
+          target: '{{ $labels.device_name }} {{ $labels.model_name }}'
+        annotations:
+          summary: 'Dysk {{ $labels.device_name }} nie przechodzi SMART'
+          description: '{{ $labels.model_name }} zglasza awarie wedlug progow producenta. Zrob backup i wymien dysk.'
+
+      - alert: DiskSmartWarning
+        expr: |
+          scrutiny_device_status == 2
+          and on (wwn) time() - scrutiny_smart_collector_timestamp / 1000 < 172800
+        for: 5m
+        labels:
+          severity: warning
+          category: dyski
+          target: '{{ $labels.device_name }} {{ $labels.model_name }}'
+        annotations:
+          summary: 'Scrutiny ma zastrzezenia do dysku {{ $labels.device_name }}'
+          description: '{{ $labels.model_name }}: SMART producenta jest OK, ale atrybuty wskazuja na podwyzszone ryzyko awarii. Szczegoly w Scrutiny.'
+
+      - alert: DiskBadSectorsGrowing
+        expr: |
+          delta({__name__=~"scrutiny_smart_attr_(5|197|198)_raw_value"}[1d]) > 0
+          or
+          delta(scrutiny_smart_attr_media_errors_value[1d]) > 0
+        labels:
+          severity: critical
+          category: dyski
+          target: '{{ $labels.device_name }} {{ $labels.model_name }}'
+        annotations:
+          summary: 'Na dysku {{ $labels.device_name }} przybywa uszkodzonych sektorow'
+          description: 'Atrybut {{ $labels.attribute_id }} wzrosl w ciagu doby ({{ $labels.model_name }}). Dysk umiera - zaplanuj wymiane.'
+
+      - alert: DiskCrcErrorsGrowing
+        expr: delta(scrutiny_smart_attr_199_raw_value[1d]) > 0
+        labels:
+          severity: warning
+          category: dyski
+          target: '{{ $labels.device_name }} {{ $labels.model_name }}'
+        annotations:
+          summary: 'Bledy CRC na dysku {{ $labels.device_name }}'
+          description: 'Bledy transmisji SATA w ostatniej dobie. To zwykle kabel albo zlacze, nie sam dysk.'
+
+      - alert: DiskTemperatureHigh
+        expr: |
+          scrutiny_smart_temperature_celsius{protocol="ATA"} > 50
+          or
+          scrutiny_smart_temperature_celsius{protocol="NVMe"} > 70
+        for: 15m
+        labels:
+          severity: warning
+          category: dyski
+          target: '{{ $labels.device_name }} {{ $labels.model_name }}'
+        annotations:
+          summary: 'Dysk {{ $labels.device_name }}: {{ $value }} st. C'
+          description: 'Prog: 50 st. C dla SATA, 70 st. C dla NVMe. Sprawdz wentylacje obudowy.'
+
+      - alert: DiskNvmeWearHigh
+        expr: scrutiny_smart_attr_percentage_used_value > 80
+        for: 1h
+        labels:
+          severity: warning
+          category: dyski
+          target: '{{ $labels.device_name }} {{ $labels.model_name }}'
+        annotations:
+          summary: 'NVMe {{ $labels.device_name }} zuzyty w {{ $value }}%'
+          description: 'Dysk systemowy zbliza sie do limitu zapisow producenta.'
+
+      - alert: SmartDataStale
+        expr: time() - max(scrutiny_smart_collector_timestamp) / 1000 > 172800
+        for: 1h
+        labels:
+          severity: warning
+          category: dyski
+          target: 'Scrutiny collector'
+        annotations:
+          summary: 'Brak nowych danych SMART od ponad 2 dni'
+          description: 'Kolektor na hoscie Proxmox nie wysyla danych - alerty o dyskach sa slepe.'
+
+  # Metryki homelab_* pochodza z hosta Proxmox (proxmox/node-exporter/homelab-metrics.py).
+  - name: proxmox
+    rules:
+      - alert: GuestDown
+        expr: homelab_guest_up == 0 and homelab_guest_onboot == 1
+        for: 5m
+        labels:
+          severity: critical
+          category: hosty
+          target: '{{ $labels.guest }} ({{ $labels.vmid }})'
+        annotations:
+          summary: '{{ $labels.guest }} nie dziala'
+          description: 'Maszyna {{ $labels.vmid }} ({{ $labels.type }}) ma autostart, a od 5 minut jest zatrzymana.'
+
+      # Zajetosc dysku Proxmox zna tylko dla LXC; dyski VM pilnuje HostDiskSpaceLow.
+      - alert: GuestDiskSpaceLow
+        expr: 100 * homelab_guest_disk_used_bytes / homelab_guest_disk_max_bytes > 85
+        for: 15m
+        labels:
+          severity: warning
+          category: hosty
+          target: '{{ $labels.guest }} ({{ $labels.vmid }})'
+        annotations:
+          summary: 'Dysk LXC {{ $labels.guest }}: {{ $value | printf "%.0f" }}% zajete'
+          description: 'Dysk systemowy kontenera ma mniej niz 15% wolnego miejsca. Powiekszenie: pct resize {{ $labels.vmid }} rootfs +8G'
+
+      - alert: LvmThinPoolSpaceLow
+        expr: homelab_lvm_thinpool_data_percent > 80 or homelab_lvm_thinpool_metadata_percent > 80
+        for: 15m
+        labels:
+          severity: warning
+          category: dyski
+          target: '{{ $labels.pool }}'
+        annotations:
+          summary: 'Pula dyskow VM {{ $labels.pool }}: {{ $value | printf "%.0f" }}% zajete'
+          description: 'Dyski VM i LXC sa przydzielone na wyrost. Gdy pula sie skonczy, wszystkie maszyny dostana bledy zapisu.'
+
+      - alert: LvmThinPoolSpaceCritical
+        expr: homelab_lvm_thinpool_data_percent > 90 or homelab_lvm_thinpool_metadata_percent > 90
+        for: 5m
+        labels:
+          severity: critical
+          category: dyski
+          target: '{{ $labels.pool }}'
+        annotations:
+          summary: 'Pula dyskow VM {{ $labels.pool }} prawie pelna: {{ $value | printf "%.0f" }}%'
+          description: 'Gdy pula sie skonczy, wszystkie VM i LXC dostana bledy zapisu. Zwolnij miejsce i uruchom fstrim w maszynach.'
+
+      - alert: ZfsPoolUnhealthy
+        expr: homelab_zfs_pool_online == 0
+        for: 1m
+        labels:
+          severity: critical
+          category: dyski
+          target: '{{ $labels.pool }}'
+        annotations:
+          summary: 'Pula ZFS {{ $labels.pool }} nie jest ONLINE'
+          description: 'Dysk wypadl z puli albo pula jest niedostepna. Sprawdz: zpool status {{ $labels.pool }}'
+
+      # Pule usb* sa celowo odlaczane po kopii.
+      - alert: ZfsPoolMissing
+        expr: |
+          (
+            last_over_time(homelab_zfs_pool_online{pool!~"usb.*"}[1d])
+            unless on (pool) homelab_zfs_pool_online
+          )
+          and on (instance) homelab_collector_success{section="zfs"} == 1
+        for: 5m
+        labels:
+          severity: critical
+          category: dyski
+          target: '{{ $labels.pool }}'
+        annotations:
+          summary: 'Pula ZFS {{ $labels.pool }} zniknela'
+          description: 'Pula byla podlaczona w ciagu ostatniej doby, a teraz jej nie ma. Sprawdz: zpool import'
+
+      - alert: ZfsDataErrors
+        expr: homelab_zfs_pool_data_errors > 0
+        labels:
+          severity: critical
+          category: dyski
+          target: '{{ $labels.pool }}'
+        annotations:
+          summary: 'Uszkodzone dane na puli {{ $labels.pool }}'
+          description: 'ZFS nie mogl naprawic {{ $value }} bledow. Lista plikow: zpool status -v {{ $labels.pool }}'
+
+      - alert: ZfsDeviceErrors
+        expr: sum by (instance, pool, device) (homelab_zfs_device_errors) > 0
+        for: 5m
+        labels:
+          severity: warning
+          category: dyski
+          target: '{{ $labels.pool }} {{ $labels.device }}'
+        annotations:
+          summary: 'Bledy dysku w puli {{ $labels.pool }}'
+          description: '{{ $labels.device }}: {{ $value }} bledow odczytu, zapisu lub sum kontrolnych. Sprawdz dysk i kable, potem: zpool clear {{ $labels.pool }}'
+
+      - alert: ZfsPoolSpaceLow
+        expr: 100 * homelab_zfs_pool_allocated_bytes / homelab_zfs_pool_size_bytes > 80
+        for: 1h
+        labels:
+          severity: warning
+          category: dyski
+          target: '{{ $labels.pool }}'
+        annotations:
+          summary: 'Pula ZFS {{ $labels.pool }}: {{ $value | printf "%.0f" }}% zajete'
+          description: 'Powyzej 80% ZFS wyraznie zwalnia.'
+
+      # Debian robi scrub w druga niedziele miesiaca, wiec odstep to najwyzej 35 dni.
+      - alert: ZfsScrubStale
+        expr: (time() - homelab_zfs_last_scrub_timestamp_seconds{pool!~"usb.*"}) / 86400 > 40
+        for: 1h
+        labels:
+          severity: warning
+          category: dyski
+          target: '{{ $labels.pool }}'
+        annotations:
+          summary: 'Pula {{ $labels.pool }} bez scruba od {{ $value | printf "%.0f" }} dni'
+          description: 'Comiesieczna weryfikacja danych nie dziala. Recznie: zpool scrub {{ $labels.pool }}'
+
+      - alert: ProxmoxMetricsStale
+        expr: |
+          time() - node_textfile_mtime_seconds{file=~".*/homelab.prom"} > 600
+          or
+          absent(node_textfile_mtime_seconds{file=~".*/homelab.prom"})
+        for: 10m
+        labels:
+          severity: warning
+          category: hosty
+          target: 'homelab-metrics'
+        annotations:
+          summary: 'Brak nowych metryk z Proxmoxa'
+          description: 'Alerty o ZFS, VM i kopiach sa slepe. Sprawdz na hoscie: systemctl status homelab-metrics.timer homelab-metrics.service'
+
+      - alert: ProxmoxCollectorFailed
+        expr: homelab_collector_success == 0
+        for: 10m
+        labels:
+          severity: warning
+          category: hosty
+          target: 'homelab-metrics {{ $labels.section }}'
+        annotations:
+          summary: 'Proxmox nie podaje metryk: {{ $labels.section }}'
+          description: 'Czesc alertow jest slepa. Sprawdz na hoscie: journalctl -u homelab-metrics'
+
+  # Alarmuje brak swiezej kopii, a nie blad zadania: wykrywa tez kopie, ktora w ogole sie nie uruchomila.
+  # Kopie na dyski USB sa reczne, wiec ich wiek widac tylko na dashboardzie.
+  - name: kopie
+    rules:
+      - alert: BackupStale
+        expr: |
+          (
+            (time() - homelab_backup_last_success_timestamp_seconds{backup=~"vzdump|glacier"}) / 86400 > 8
+            or
+            (time() - homelab_backup_last_success_timestamp_seconds{backup=~"vaultwarden|2fauth|auth"}) / 86400 > 1.5
+          )
+          and homelab_backup_last_success_timestamp_seconds > 0
+        for: 30m
+        labels:
+          severity: critical
+          category: kopie
+          target: '{{ $labels.backup }}{{ if $labels.guest }} {{ $labels.guest }}{{ end }}'
+        annotations:
+          summary: 'Stara kopia: {{ $labels.backup }}{{ if $labels.guest }} {{ $labels.guest }}{{ end }}'
+          description: 'Ostatnia udana kopia jest sprzed {{ $value | printf "%.1f" }} dni. vzdump i Glacier robia sie co tydzien, pozostale codziennie.'
+
+      # Nowa maszyna czeka na pierwsza kopie najwyzej tydzien (vzdump w niedziele).
+      - alert: BackupMissing
+        expr: homelab_backup_last_success_timestamp_seconds{backup!~"usb.*"} == 0
+        for: 8d
+        labels:
+          severity: critical
+          category: kopie
+          target: '{{ $labels.backup }}{{ if $labels.guest }} {{ $labels.guest }}{{ end }}'
+        annotations:
+          summary: 'Brak kopii: {{ $labels.backup }}{{ if $labels.guest }} {{ $labels.guest }}{{ end }}'
+          description: 'Od 8 dni nie ma ani jednej udanej kopii.'
+
+  - name: siec
+    rules:
+      - alert: WanDown
+        expr: max by (name) (unpoller_device_wan_status) == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: siec
+          target: '{{ $labels.name }} WAN'
+        annotations:
+          summary: 'Internet nie dziala'
+          description: '{{ $labels.name }} zglasza WAN offline od 2 minut.'
+
+      # UniFi Poller bywa "up", mimo ze kontroler nie oddaje mu czesci danych (28.12.2026: 10 h bez opoznien i dostepnosci WAN).
+      - alert: UnifiMetricsMissing
+        expr: absent(unpoller_device_wan_status) or absent(unpoller_device_wan_latency_seconds)
+        for: 15m
+        labels:
+          severity: warning
+          category: siec
+          target: 'UniFi Poller'
+        annotations:
+          summary: 'Brak danych o laczu z UniFi'
+          description: 'UniFi Poller od 15 minut nie zwraca pelnych danych o WAN - alerty o internecie moga byc slepe. Sprawdz: docker logs unpoller'
+
+      - alert: WanUnstable
+        expr: min by (name) (unpoller_device_wan_availability_percent) < 95
+        for: 10m
+        labels:
+          severity: warning
+          category: siec
+          target: '{{ $labels.name }} WAN'
+        annotations:
+          summary: 'Lacze niestabilne: dostepnosc {{ $value | printf "%.0f" }}%'
+          description: 'UniFi gubi pingi do internetu od 10 minut.'
+
+      - alert: WanHighLatency
+        expr: max by (name) (unpoller_device_wan_latency_seconds) > 0.1
+        for: 15m
+        labels:
+          severity: warning
+          category: siec
+          target: '{{ $labels.name }} WAN'
+        annotations:
+          summary: 'Wysokie opoznienie lacza: {{ $value | humanizeDuration }}'
+          description: 'Normalnie jest 10-16 ms, od 15 minut ponad 100 ms.'
+
+      # Nieuzywane urzadzenia (np. odlaczony switch) maja uptime 0 na stale - alarmuje tylko to, co w ciagu doby dzialalo.
+      - alert: UnifiDeviceOffline
+        expr: |
+          max by (name) (unpoller_device_uptime_seconds) == 0
+          and on (name) max by (name) (max_over_time(unpoller_device_uptime_seconds[1d])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          category: siec
+          target: '{{ $labels.name }}'
+        annotations:
+          summary: 'Urzadzenie UniFi {{ $labels.name }} offline'
+          description: 'Nie zglasza sie do kontrolera od 5 minut.'
+
+      - alert: RouterTemperatureHigh
+        expr: max by (name) (unpoller_device_temperature_celsius) > 80
+        for: 10m
+        labels:
+          severity: warning
+          category: siec
+          target: '{{ $labels.name }}'
+        annotations:
+          summary: '{{ $labels.name }}: {{ $value | printf "%.0f" }} st. C'
+          description: 'Normalnie ok. 50 st. C.'
+
+  - name: uslugi
+    rules:
+      - alert: SambaDown
+        expr: samba_server_up == 0
+        for: 5m
+        labels:
+          severity: critical
+          category: uslugi
+          target: 'NAS (Samba)'
+        annotations:
+          summary: 'Samba na NAS nie dziala'
+          description: 'smbd w LXC 400 nie odpowiada od 5 minut - udzialy sieciowe sa niedostepne.'
+
+      # 0 = sukces, 1 = niestabilny, 2 = blad, 3 = niezbudowany, 4 = przerwany
+      - alert: JenkinsJobFailed
+        expr: default_jenkins_builds_last_build_result_ordinal == 2
+        for: 5m
+        labels:
+          severity: warning
+          category: uslugi
+          target: '{{ $labels.jenkins_job }}'
+        annotations:
+          summary: 'Ostatni build {{ $labels.jenkins_job }} nieudany'
+          description: 'Zmiany z repo mogly nie trafic na serwery. Alert zniknie po udanym buildzie.'
+
+      # Minimalny ruch, zeby pojedynczy blad w nocy nie dawal 100%.
+      - alert: CaddyHighErrorRate
+        expr: |
+          100 * sum(rate(caddy_http_request_duration_seconds_count{code=~"5.."}[10m]))
+            / sum(rate(caddy_http_request_duration_seconds_count[10m])) > 10
+          and
+          sum(rate(caddy_http_request_duration_seconds_count[10m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          category: uslugi
+          target: 'Caddy'
+        annotations:
+          summary: '{{ $value | printf "%.0f" }}% odpowiedzi Caddy to bledy 5xx'
+          description: 'Ktorys backend nie wyrabia albo lezy.'
+
+      - alert: CaddyConfigReloadFailed
+        expr: caddy_config_last_reload_successful == 0
+        for: 5m
+        labels:
+          severity: warning
+          category: uslugi
+          target: 'Caddy'
+        annotations:
+          summary: 'Caddy odrzucil nowy Caddyfile'
+          description: 'Dziala stara konfiguracja. Po restarcie kontenera Caddy moze nie wstac.'
+
+      - alert: PrometheusConfigReloadFailed
+        expr: prometheus_config_last_reload_successful == 0
+        for: 5m
+        labels:
+          severity: warning
+          category: uslugi
+          target: 'Prometheus'
+        annotations:
+          summary: 'Prometheus odrzucil nowa konfiguracje'
+          description: 'Dziala stara konfiguracja i stare alerty. Po restarcie kontenera Prometheus moze nie wstac.'
+
+      - alert: PrometheusRuleFailures
+        expr: increase(prometheus_rule_evaluation_failures_total[15m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+          category: uslugi
+          target: 'Prometheus'
+        annotations:
+          summary: 'Prometheus nie moze policzyc czesci alertow'
+          description: 'Bledy w grupie {{ $labels.rule_group }} - szczegoly na stronie Rules w Prometheusie.'

@@ -1,0 +1,19 @@
+services:
+  lldap:
+    container_name: lldap
+    image: lldap/lldap:stable
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Europe/Warsaw
+      LLDAP_LDAP_BASE_DN: dc=example,dc=com
+      LLDAP_HTTP_URL: https://users.example.com
+      LLDAP_LDAP_USER_EMAIL: admin@example.com
+    volumes:
+      - ./data:/data
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

@@ -1,0 +1,64 @@
+- logo:
+    icon: /images/logo.gif
+
+- glances:
+    label: Proxmox
+    url: http://10.10.10.69:61208
+    version: 4
+    cpu: true
+    mem: true
+    cputemp: true
+    disk: /
+
+- glances:
+    label: Jenkins
+    url: http://10.10.10.97:61208
+    version: 4
+    cpu: true
+    mem: true
+    disk: /
+
+- glances:
+    label: Infra
+    url: http://10.10.10.26:61208
+    version: 4
+    cpu: true
+    mem: true
+    disk: /
+
+- glances:
+    label: Apps
+    url: http://10.10.10.21:61208
+    version: 4
+    cpu: true
+    mem: true
+    disk: /
+
+- glances:
+    label: HAOS
+    url: http://10.10.10.87:61208
+    version: 4
+    cpu: true
+    mem: true
+    disk: /
+
+- unifi_console:
+    url: https://10.10.10.1
+    key: __VAULT_unifi_api_key__
+
+- datetime:
+    text_size: l
+    format:
+      dateStyle: full
+      timeStyle: short
+      hour12: false
+
+- openmeteo:
+    label: Warsaw
+    latitude: 52.23
+    longitude: 21.01
+    timezone: Europe/Warsaw
+    units: metric
+    cache: 15
+    format:
+      maximumFractionDigits: 1
